@@ -46,3 +46,8 @@ next-env.d.ts
 .eslintcache
 .turbo
 .swc
+
+# generated Prisma client and local tooling
+/src/generated/prisma/
+/.neon
+/public/sw.js
