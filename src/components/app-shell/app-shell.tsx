@@ -1,0 +1,60 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { Dialog } from "@/components/ui/dialog";
+import { Sidebar } from "./sidebar";
+import { Topbar } from "./topbar";
+import type { ShellUser } from "./user-menu";
+import type { InventoryBootstrap } from "@/lib/inventory/types";
+import { AddStockDrawer } from "@/components/inventory/add-stock-drawer";
+import { inventoryRequest, messageFor } from "@/components/inventory/client-api";
+
+export function AppShell({ user, bootstrap, children }: { user: ShellUser; bootstrap: InventoryBootstrap; children: ReactNode }) {
+  const router = useRouter();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [stockOpen, setStockOpen] = useState(false);
+  const [draftDirty, setDraftDirty] = useState(false);
+  const [stockBusy, setStockBusy] = useState(false);
+  const [draftResetKey, setDraftResetKey] = useState(0);
+  const [selecting, setSelecting] = useState(false);
+  const [selectionError, setSelectionError] = useState("");
+
+  async function selectLocation(id: string) {
+    if (selecting || stockBusy || id === bootstrap.selectedId) return;
+    if (draftDirty && !window.confirm("Changing restaurants will discard your unsaved stock draft. Continue?")) return;
+    setSelecting(true); setSelectionError("");
+    try {
+      await inventoryRequest("/api/active-location", { method: "PUT", body: JSON.stringify({ locationId: id }) });
+      setDraftDirty(false); setDraftResetKey((value) => value + 1); router.refresh();
+    } catch (cause) { setSelectionError(messageFor(cause)); }
+    finally { setSelecting(false); }
+  }
+
+  useEffect(() => {
+    const mobile = window.matchMedia("(max-width: 639px)");
+    function syncViewport() {
+      if (!mobile.matches) setMobileOpen(false);
+    }
+    syncViewport();
+    mobile.addEventListener("change", syncViewport);
+    return () => {
+      mobile.removeEventListener("change", syncViewport);
+    };
+  }, []);
+
+  return (
+    <div className="app-shell">
+      <Topbar user={user} bootstrap={bootstrap} mobileOpen={mobileOpen} onOpenNavigation={() => setMobileOpen(true)} onAddStock={() => setStockOpen(true)} onSelectLocation={selectLocation} selectionBusy={selecting || stockBusy || stockOpen} selectionError={selectionError} />
+      <aside className="app-sidebar" aria-label="Workspace sidebar"><Sidebar /></aside>
+      <div className="app-workspace">
+        <main id="main" tabIndex={-1} className="app-main">{children}</main>
+        <footer className="app-footer"><span>Worth Reimagined</span><span>See potential. Create opportunity.</span></footer>
+      </div>
+      <Dialog id="mobile-sidebar" title="Your workspace" className="app-mobile-drawer" open={mobileOpen} onClose={() => setMobileOpen(false)}>
+        <Sidebar mobile onNavigate={() => setMobileOpen(false)} />
+      </Dialog>
+      <AddStockDrawer open={stockOpen} onClose={() => setStockOpen(false)} bootstrap={bootstrap} resetKey={draftResetKey} onDirtyChange={setDraftDirty} onBusyChange={setStockBusy} />
+    </div>
+  );
+}

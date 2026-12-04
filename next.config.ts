@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Keep the isolated inventory preview independent of other dev/build servers.
+  distDir: process.env.WORTH_INVENTORY_DEV === "1" ? ".next-inventory" : ".next",
   async headers() {
     return [
       {
