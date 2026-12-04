@@ -2,7 +2,7 @@
 
 const worker = globalThis as unknown as ServiceWorkerGlobalScope;
 
-const CACHE_NAME = "worth-offline-v1";
+const CACHE_NAME = "worth-offline-v3";
 const OFFLINE_URL = "/offline.html";
 
 worker.addEventListener("install", (event) => {

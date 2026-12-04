@@ -1,0 +1,100 @@
+import Link from "next/link";
+import { ChevronDown, ChevronLeft, ChevronRight, Clock3, Package, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { formatCount } from "@/lib/dashboard/format";
+import { expiryNotice } from "@/lib/inventory/expiry";
+import { INVENTORY_PAGE_SIZE, inventoryFilters, inventoryHref, stockDate, stockMoney, stockQuantity, type InventoryItem, type InventoryListing } from "@/lib/inventory/listing";
+import { RefreshInventory } from "./refresh-inventory";
+import styles from "./inventory-list.module.css";
+
+const words = (value: string | null | undefined) => value ? value.toLowerCase().replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase()) : "Not recorded";
+const flags: Record<string, string> = {
+  MANUFACTURER_BATCH_UNAVAILABLE: "Manufacturer batch number unavailable",
+  OPENING_RULE_UNVERIFIED: "Opening instructions need verification",
+  ALLERGENS_UNVERIFIED: "Allergen information needs verification",
+  PRINTED_DATE_UNVERIFIED: "Printed date needs verification",
+  PACKAGING_REQUIRES_REVIEW: "Packaging requires review",
+  DELIVERY_TEMPERATURE_REQUIRES_REVIEW: "Delivery temperature requires review",
+};
+
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return <div><dt>{label}</dt><dd>{children ?? "Not recorded"}</dd></div>;
+}
+
+function BatchDetails({ item, timeZone }: { item: InventoryItem; timeZone: string }) {
+  const product = item.product;
+  const allergens = product.allergens?.length ? product.allergens.join(", ") : product.allergens?.length === 0 && product.allergenVerification === "VERIFIED" ? "Verified no declared allergens" : "Unknown";
+  return <div className={styles.details}>
+    <section aria-labelledby={`product-${item.id}`}><h3 id={`product-${item.id}`}>Product details</h3><p className={styles.hint}>Product information recorded when this batch was registered.</p>
+      <dl className={styles.detailGrid}>
+        <Detail label="Product name">{product.name ?? item.name}</Detail><Detail label="Brand">{product.brand}</Detail>
+        <Detail label="Barcode">{product.barcode}</Detail><Detail label="Packaging">{product.packagingType}</Detail>
+        <Detail label="Tracking">{item.trackingMode === "PACKAGED" ? "Individual containers" : "Bulk or loose stock"}</Detail>
+        <Detail label="Quantity per container">{item.quantityPerContainer ? stockQuantity(item.quantityPerContainer, item.unit) : "Not applicable"}</Detail>
+        <Detail label="Required storage">{words(product.storageType)}</Detail><Detail label="Storage instructions">{product.storageInstructions}</Detail>
+        <Detail label="Allergens / may contain">{allergens}</Detail><Detail label="Allergen verification">{words(product.allergenVerification)}</Detail>
+        <Detail label="Manufacturer opening instructions">{product.manufacturerOpeningInstructions}</Detail>
+        <Detail label="Shelf life after opening">{product.openingLifeHours ? `${product.openingLifeHours} hours` : "Unknown"}</Detail>
+        <Detail label="Opening-rule verification">{words(product.openingRuleVerification)}</Detail><Detail label="Verification evidence">{product.safetyEvidence}</Detail>
+      </dl>
+    </section>
+    <section aria-labelledby={`delivery-${item.id}`}><h3 id={`delivery-${item.id}`}>Batch and delivery</h3>
+      <dl className={styles.detailGrid}>
+        <Detail label="Batch reference">{item.code}</Detail><Detail label="Manufacturer batch number">{item.manufacturerBatchNumber ?? item.missingBatchReason}</Detail>
+        <Detail label="Supplier">{item.supplier}</Detail><Detail label={`Received (${timeZone})`}>{stockDate(item.receivedAt, timeZone, true)}</Detail>
+        <Detail label="Delivered quantity">{stockQuantity(item.receivedQuantity, item.unit)}{item.receivedContainerCount !== null && <small>{formatCount(item.receivedContainerCount)} containers received</small>}</Detail>
+        <Detail label="Accepted at delivery">{stockQuantity(item.acceptedQuantity, item.unit)}{item.acceptedContainerCount !== null && <small>{formatCount(item.acceptedContainerCount)} containers</small>}</Detail>
+        <Detail label="Quarantined at delivery">{stockQuantity(item.quarantinedQuantity, item.unit)}{item.quarantinedContainerCount !== null && <small>{formatCount(item.quarantinedContainerCount)} containers</small>}</Detail>
+        <Detail label="Rejected at delivery">{stockQuantity(item.rejectedQuantity, item.unit)}{item.rejectedContainerCount !== null && <small>{formatCount(item.rejectedContainerCount)} containers</small>}</Detail>
+        <Detail label="Quantity quality">{words(item.quantityQuality)}</Detail><Detail label="Accepted-stock storage">{item.storage}</Detail><Detail label="Quarantine storage">{item.quarantineStorage}</Detail>
+        <Detail label="Packaging condition">{words(item.packagingCondition)}</Detail><Detail label="Delivery temperature">{item.deliveryTemperature !== null ? `${item.deliveryTemperature} °C` : "Not recorded"}</Detail>
+        {item.missingDateReason && <Detail label="Date explanation">{item.missingDateReason}</Detail>}
+        {item.dispositionReason && <Detail label="Rejection / quarantine reason">{item.dispositionReason}</Detail>}
+        {item.qualityReviewNote && <Detail label="Quality review">{item.qualityReviewNote}</Detail>}
+      </dl>
+    </section>
+    <section aria-labelledby={`purchase-${item.id}`}><h3 id={`purchase-${item.id}`}>Purchase information</h3>
+      <dl className={styles.detailGrid}>
+        <Detail label="Invoice reference">{item.invoiceReference}</Detail><Detail label="Delivered batch cost">{stockMoney(item.totalPurchaseCost, item.currency)}</Detail>
+        <Detail label="Price basis">{words(item.costBasis)}</Detail><Detail label="Recorded purchase price">{stockMoney(item.purchasePrice, item.currency)}</Detail>
+        {item.notes && <Detail label="Delivery notes">{item.notes}</Detail>}
+        <Detail label="Receipt reference">{item.receiptId}</Detail>
+      </dl>
+    </section>
+    {item.verificationFlags.length > 0 && <aside className={styles.review}><h3>Checks to review</h3><ul>{item.verificationFlags.map((flag) => <li key={flag}>{flags[flag] ?? words(flag)}</li>)}</ul></aside>}
+  </div>;
+}
+
+export function InventoryList({ listing }: { listing: InventoryListing }) {
+  const { items, search, total, pages, timeZone, asOf } = listing;
+  const filtered = Boolean(search.q || search.filter !== "all");
+  return <div className={styles.inventory}>
+    <form action="/inventory" method="get" className={styles.toolbar} role="search" aria-label="Search inventory">
+      <label className={styles.search}><span className="sr-only">Search inventory</span><Search size={18} aria-hidden="true" /><input type="search" name="q" defaultValue={search.q} maxLength={150} placeholder="Search product, batch, supplier or invoice" /></label>
+      <label className={styles.filter}><span className="sr-only">Stock filter</span><select name="filter" defaultValue={search.filter}>{inventoryFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}</select></label>
+      <Button type="submit">Search</Button>{filtered && <Button asChild variant="outline"><Link href="/inventory">Clear filters</Link></Button>}
+    </form>
+    <div className={styles.listHeading}><div><h2>{formatCount(total)} registered {total === 1 ? "batch" : "batches"}{filtered ? " found" : ""}</h2><p>Expand a batch to see product and delivery details.</p></div><RefreshInventory /></div>
+    {items.length === 0 ? <section className={styles.empty}><Package size={32} strokeWidth={1.5} aria-hidden="true" /><h3>{filtered ? "No matching stock" : "No stock registered yet"}</h3><p>{filtered ? "Try a different product name, batch number or stock filter." : "Use Add stock in the header to register your first delivery for this restaurant."}</p>{filtered && <Link href="/inventory">Show all batches</Link>}</section> : <>
+      <div className={styles.columns} aria-hidden="true"><span>Product / batch</span><span>Stock remaining</span><span>Printed date</span><span>Storage</span><span /></div>
+      <ul className={styles.list} aria-label="Registered stock batches">{items.map((item) => {
+        const expired = item.printedDeadlineAt && item.printedDeadlineAt <= asOf;
+        const dateUnverified = item.dateType === "UNKNOWN" || (item.dateType !== "NOT_APPLICABLE" && !item.printedExpiryDate);
+        const retained = Number(item.acceptedRemaining) > 0 || Number(item.quarantinedRemaining) > 0;
+        const expiry = retained ? expiryNotice(item.dateType, item.printedExpiryDate, asOf, timeZone) : null;
+        return <li key={item.id}><details className={styles.batch} data-expiry={expiry?.tone}>
+          <summary className={styles.batchSummary} aria-label={`View product details for ${item.name}, batch ${item.manufacturerBatchNumber ?? item.code}${expiry ? `, ${expiry.label}` : ""}`}>
+            <div className={styles.product}><strong>{item.name}</strong><span>{[item.brand, item.category].filter(Boolean).join(" · ") || item.supplier}</span>{expiry && <span className={styles.expiryBadge} data-tone={expiry.tone}><Clock3 size={13} aria-hidden="true" /><span>{expiry.label}</span></span>}<span className={styles.batchCode}>Batch {item.manufacturerBatchNumber ?? item.code}</span></div>
+            <div className={styles.quantity}><span className={styles.mobileLabel}>Stock remaining</span><strong>{stockQuantity(item.acceptedRemaining, item.unit)}</strong><span>Accepted remaining</span>{item.quarantinedRemaining !== "0" && <span className={styles.attention}>{stockQuantity(item.quarantinedRemaining, item.unit)} quarantined</span>}{item.trackingMode === "PACKAGED" && <span>{formatCount(item.remainingContainerCount)} containers retained</span>}{item.quantityQuality === "ESTIMATED" && <span className={styles.badge}>Estimated quantity</span>}</div>
+            <div className={styles.date}><span className={styles.mobileLabel}>Printed date</span><strong>{item.dateType === "NOT_APPLICABLE" ? "Not applicable" : stockDate(item.printedExpiryDate, timeZone)}</strong>{item.dateType !== "NOT_APPLICABLE" && <span>{words(item.dateType)}</span>}{expired && !expiry && <span className={item.dateType === "USE_BY" ? styles.critical : styles.attention}>{item.dateType === "USE_BY" ? "Use-by passed" : "Best-before passed"}</span>}{dateUnverified && <span className={styles.attention}>Date needs verification</span>}</div>
+            <div className={styles.storage}><span className={styles.mobileLabel}>Storage</span><strong>{item.storage ?? item.quarantineStorage ?? "No retained stock"}</strong>{item.quarantineStorage && item.storage && <span>Quarantine: {item.quarantineStorage}</span>}<span>{item.supplier}</span></div>
+            <ChevronDown className={styles.chevron} size={18} aria-hidden="true" />
+          </summary>
+          <BatchDetails item={item} timeZone={timeZone} />
+        </details></li>;
+      })}</ul>
+      <nav className={styles.pagination} aria-label="Inventory pages"><span>Showing {formatCount((search.page - 1) * INVENTORY_PAGE_SIZE + 1)}–{formatCount(Math.min(search.page * INVENTORY_PAGE_SIZE, total))} of {formatCount(total)}</span><div>{search.page > 1 && <Button asChild variant="outline"><Link href={inventoryHref(search, search.page - 1)}><ChevronLeft size={16} aria-hidden="true" />Previous</Link></Button>}<span>Page {formatCount(search.page)} of {formatCount(pages)}</span>{search.page < pages && <Button asChild variant="outline"><Link href={inventoryHref(search, search.page + 1)}>Next<ChevronRight size={16} aria-hidden="true" /></Link></Button>}</div></nav>
+    </>}
+    <p className={styles.footnote}>Expiry reminders cover today and the next 10 days in the restaurant’s timezone. Quantities reflect accepted and quarantined stock remaining. Rejected amounts and delivery costs are recorded in each batch’s details. Printed dates and checks still apply.</p>
+  </div>;
+}

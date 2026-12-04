@@ -1,0 +1,75 @@
+"use client";
+
+import { useState, useTransition, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { authClient } from "@/lib/auth/client";
+import { isAuthApiError } from "@neon/auth/next";
+import { ArrowUpRight, Eye, EyeOff } from "lucide-react";
+import { WhiskLoader } from "@/components/whisk-loader";
+
+export type AuthMode = "sign-in" | "sign-up" | "forgot-password" | "reset-password";
+export function AuthForm({ mode }: { mode: AuthMode }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [navigating, startNavigation] = useTransition();
+  const busy = pending || navigating;
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+    setPending(true); setError(""); setMessage("");
+    try {
+      const result = mode === "sign-up"
+        ? await authClient.signUp.email({ email, password, name: String(form.get("name") ?? "").trim() })
+        : mode === "sign-in"
+          ? await authClient.signIn.email({ email, password })
+          : mode === "forgot-password"
+            ? await authClient.emailOtp.sendVerificationOtp({ email, type: "forget-password" })
+            : await authClient.emailOtp.resetPassword({ email, password, otp: String(form.get("otp") ?? "").trim() });
+      if (result.error) { setError(result.error.message || "Please try again."); return; }
+      if (mode === "forgot-password") {
+        setMessage("If this account exists, a reset code is on its way.");
+      } else if (mode === "reset-password") {
+        setMessage("Password updated. You can now sign in.");
+      } else {
+        const session = await authClient.getSession();
+        if (!session.data?.user) { setMessage("Account created. Please verify your email, then sign in."); return; }
+        startNavigation(() => {
+          router.replace("/dashboard");
+          router.refresh();
+        });
+      }
+    } catch (cause) {
+      // The SDK throws HTTP auth failures from its fetch adapter, including 401s.
+      setError(isAuthApiError(cause) ? cause.message : "We couldn’t connect. Check your connection and try again.");
+    }
+    finally { setPending(false); }
+  }
+
+  return (
+    <form onSubmit={submit} className="auth-form" aria-busy={busy}>
+      <fieldset disabled={busy} className="auth-fields">
+        {mode === "sign-up" && <label className="auth-label">Your name<input className="auth-input" name="name" placeholder="Alex Morgan" autoComplete="name" required minLength={2} maxLength={100} /></label>}
+        <label className="auth-label">Email address<input className="auth-input" name="email" type="email" placeholder="you@example.com" autoComplete="email" required maxLength={254} /></label>
+        {mode === "reset-password" && <label className="auth-label">Reset code<input className="auth-input" name="otp" placeholder="Enter your code" autoComplete="one-time-code" inputMode="numeric" required /></label>}
+        {mode !== "forgot-password" && <div>
+          <div className="auth-password-label"><label htmlFor="auth-password" className="auth-label">{mode === "reset-password" ? "New password" : "Password"}</label>{mode === "sign-in" && <Link href="/auth/forgot-password">Forgot password?</Link>}</div>
+          <div className="auth-password-field"><input id="auth-password" className="auth-input" name="password" type={showPassword ? "text" : "password"} placeholder={mode === "sign-in" ? "Your password" : "At least 8 characters"} autoComplete={mode === "sign-in" ? "current-password" : "new-password"} required minLength={mode === "sign-in" ? 1 : 8} maxLength={128} /><button className="auth-password-toggle" type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}</button></div>
+        </div>}
+      </fieldset>
+      {error && <p role="alert" className="auth-feedback auth-error">{error}</p>}
+      {message && <p role="status" className="auth-feedback">{message}</p>}
+      <button className="auth-submit" disabled={busy} type="submit">{busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : mode === "sign-up" ? "Create account" : mode === "forgot-password" ? "Send reset code" : "Update password"}{busy ? <WhiskLoader /> : <ArrowUpRight size={18} aria-hidden="true" />}</button>
+      <p className="auth-switch">
+        {mode === "sign-in" ? <>New here? <Link href="/auth/sign-up">Create an account</Link></> : mode === "sign-up" ? <>Already a member? <Link href="/auth/sign-in">Sign in</Link></> : <Link href="/auth/sign-in">Back to sign in</Link>}
+      </p>
+      {mode === "forgot-password" && <p className="auth-switch"><Link href="/auth/reset-password">I have a reset code</Link></p>}
+    </form>
+  );
+}

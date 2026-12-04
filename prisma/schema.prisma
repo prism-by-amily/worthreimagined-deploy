@@ -7,13 +7,366 @@ datasource db {
   provider = "postgresql"
 }
 
-// Foundation only. Add membership and tenant policies before exposing tenant data.
+enum OrganisationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
 model Organisation {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
   slug      String   @unique
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  memberships Membership[]
+  locations RestaurantLocation[]
+  products Product[]
+  categories ProductCategory[]
+  suppliers Supplier[]
 
   @@map("organisations")
+}
+
+// Identity is managed by Neon Auth. Keep its opaque ID, without managing
+// neon_auth tables or duplicating credentials in the application schema.
+model Membership {
+  organisationId String @map("organisation_id") @db.Uuid
+  userId String @map("user_id")
+  role OrganisationRole @default(MEMBER)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  locationAssignments LocationMembership[]
+
+  @@id([organisationId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+
+enum TrackingMode {
+  PACKAGED
+  BULK
+}
+
+enum MeasurementUnit {
+  G
+  KG
+  ML
+  L
+  EACH
+}
+
+enum VerificationStatus {
+  UNKNOWN
+  UNVERIFIED
+  VERIFIED
+}
+
+enum DateType {
+  USE_BY
+  BEST_BEFORE
+  NOT_APPLICABLE
+  UNKNOWN
+}
+
+enum QuantityQuality {
+  VERIFIED
+  ESTIMATED
+}
+
+enum StorageType {
+  AMBIENT
+  CHILLED
+  FROZEN
+}
+
+enum Disposition {
+  ACCEPTED
+  QUARANTINED
+  REJECTED
+}
+
+enum ContainerState {
+  SEALED
+  OPENED
+  CONSUMED
+  DISCARDED
+}
+
+enum StockBucket {
+  EXTERNAL
+  AVAILABLE
+  QUARANTINED
+  REJECTED
+  CONSUMED
+  DISCARDED
+}
+
+enum CostBasis {
+  PER_CONTAINER
+  PER_UNIT
+  TOTAL_BATCH
+}
+
+model RestaurantLocation {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  name String @db.VarChar(100)
+  country String @default("GB") @db.Char(2)
+  timeZone String @default("Europe/London") @map("time_zone")
+  currency String @default("GBP") @db.Char(3)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  assignments LocationMembership[]
+  storageLocations StorageLocation[]
+  receipts StockReceipt[]
+
+  @@unique([id, organisationId])
+  @@index([organisationId, archivedAt])
+  @@map("restaurant_locations")
+}
+
+model LocationMembership {
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  userId String @map("user_id")
+  canRegisterStock Boolean @default(true) @map("can_register_stock")
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Cascade)
+  membership Membership @relation(fields: [organisationId, userId], references: [organisationId, userId], onDelete: Cascade)
+
+  @@id([restaurantLocationId, userId])
+  @@index([organisationId, userId])
+  @@map("location_memberships")
+}
+
+model ProductCategory {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  name String @db.VarChar(100)
+  normalisedName String @map("normalised_name")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  products Product[]
+
+  @@unique([id, organisationId])
+  @@unique([organisationId, normalisedName])
+  @@map("product_categories")
+}
+
+model Product {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  name String @db.VarChar(150)
+  normalisedName String @map("normalised_name")
+  brand String? @db.VarChar(100)
+  categoryId String? @map("category_id") @db.Uuid
+  barcode String? @db.VarChar(64)
+  packagingType String? @map("packaging_type") @db.VarChar(80)
+  trackingMode TrackingMode @map("tracking_mode")
+  quantityPerContainer Decimal? @map("quantity_per_container") @db.Decimal(20,6)
+  unit MeasurementUnit
+  storageType StorageType @map("storage_type")
+  storageInstructions String? @map("storage_instructions")
+  temperatureCheckRequired Boolean @default(false) @map("temperature_check_required")
+  minimumDeliveryTemperature Decimal? @map("minimum_delivery_temperature") @db.Decimal(6,2)
+  maximumDeliveryTemperature Decimal? @map("maximum_delivery_temperature") @db.Decimal(6,2)
+  manufacturerOpeningInstructions String? @map("manufacturer_opening_instructions")
+  openingLifeHours Decimal? @map("opening_life_hours") @db.Decimal(12,3)
+  openingRuleVerification VerificationStatus @default(UNKNOWN) @map("opening_rule_verification")
+  safetyVerifiedBy String? @map("safety_verified_by")
+  safetyVerifiedAt DateTime? @map("safety_verified_at") @db.Timestamptz(3)
+  safetyEvidence String? @map("safety_evidence")
+  allergens Json?
+  allergenVerification VerificationStatus @default(UNKNOWN) @map("allergen_verification")
+  minimumStockLevel Decimal? @map("minimum_stock_level") @db.Decimal(20,6)
+  createdBy String @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  category ProductCategory? @relation(fields: [categoryId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  batches InventoryBatch[]
+
+  @@unique([id, organisationId])
+  @@unique([organisationId, barcode])
+  @@index([organisationId, normalisedName])
+  @@map("products")
+}
+
+model Supplier {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  name String @db.VarChar(150)
+  normalisedName String @map("normalised_name")
+  accountReference String? @map("account_reference") @db.VarChar(100)
+  email String? @db.VarChar(254)
+  phone String? @db.VarChar(40)
+  createdBy String @map("created_by")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  receipts StockReceipt[]
+
+  @@unique([id, organisationId])
+  @@index([organisationId, normalisedName])
+  @@map("suppliers")
+}
+
+model StorageLocation {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  name String @db.VarChar(100)
+  type StorageType
+  quarantine Boolean @default(false)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  batches InventoryBatch[] @relation("BatchStorage")
+  quarantineBatches InventoryBatch[] @relation("BatchQuarantineStorage")
+  containers InventoryContainer[]
+
+  @@unique([id, organisationId, restaurantLocationId])
+  @@unique([restaurantLocationId, name])
+  @@map("storage_locations")
+}
+
+model StockReceipt {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  supplierId String @map("supplier_id") @db.Uuid
+  receivedAt DateTime @map("received_at") @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  recordedBy String @map("recorded_by")
+  invoiceReference String? @map("invoice_reference") @db.VarChar(150)
+  notes String?
+  acceptanceSummary String @map("acceptance_summary")
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  supplier Supplier @relation(fields: [supplierId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  batches InventoryBatch[]
+  registration StockRegistrationRequest?
+
+  @@unique([id, organisationId, restaurantLocationId])
+  @@index([organisationId, restaurantLocationId, receivedAt])
+  @@index([organisationId, supplierId, invoiceReference])
+  @@map("stock_receipts")
+}
+
+model InventoryBatch {
+  id String @id @default(uuid()) @db.Uuid
+  internalCode String @unique @map("internal_code")
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  receiptId String @map("receipt_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  manufacturerBatchNumber String? @map("manufacturer_batch_number") @db.VarChar(150)
+  missingBatchReason String? @map("missing_batch_reason")
+  trackingMode TrackingMode @map("tracking_mode")
+  quantityQuality QuantityQuality @map("quantity_quality")
+  unit MeasurementUnit
+  quantityPerContainer Decimal? @map("quantity_per_container") @db.Decimal(20,6)
+  receivedContainerCount Int? @map("received_container_count")
+  acceptedContainerCount Int? @map("accepted_container_count")
+  rejectedContainerCount Int? @map("rejected_container_count")
+  quarantinedContainerCount Int? @map("quarantined_container_count")
+  receivedQuantity Decimal @map("received_quantity") @db.Decimal(20,6)
+  acceptedQuantity Decimal @map("accepted_quantity") @db.Decimal(20,6)
+  rejectedQuantity Decimal @map("rejected_quantity") @db.Decimal(20,6)
+  quarantinedQuantity Decimal @map("quarantined_quantity") @db.Decimal(20,6)
+  bulkAvailableQuantity Decimal @default(0) @map("bulk_available_quantity") @db.Decimal(20,6)
+  bulkQuarantinedQuantity Decimal @default(0) @map("bulk_quarantined_quantity") @db.Decimal(20,6)
+  dateType DateType @map("date_type")
+  printedExpiryDate DateTime? @map("printed_expiry_date") @db.Date
+  missingDateReason String? @map("missing_date_reason")
+  printedDeadlineAt DateTime? @map("printed_deadline_at") @db.Timestamptz(3)
+  storageLocationId String? @map("storage_location_id") @db.Uuid
+  quarantineStorageLocationId String? @map("quarantine_storage_location_id") @db.Uuid
+  packagingCondition String @map("packaging_condition")
+  deliveryTemperature Decimal? @map("delivery_temperature") @db.Decimal(6,2)
+  dispositionReason String? @map("disposition_reason")
+  qualityReviewNote String? @map("quality_review_note")
+  verificationFlags Json @map("verification_flags")
+  productSnapshot Json @map("product_snapshot")
+  costBasis CostBasis? @map("cost_basis")
+  purchasePrice Decimal? @map("purchase_price") @db.Decimal(20,6)
+  unitPurchaseCost Decimal? @map("unit_purchase_cost") @db.Decimal(20,6)
+  totalPurchaseCost Decimal? @map("total_purchase_cost") @db.Decimal(20,6)
+  currency String @db.Char(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  receipt StockReceipt @relation(fields: [receiptId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+  product Product @relation(fields: [productId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  storage StorageLocation? @relation("BatchStorage", fields: [storageLocationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+  quarantineStorage StorageLocation? @relation("BatchQuarantineStorage", fields: [quarantineStorageLocationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+  containers InventoryContainer[]
+  movements StockMovement[]
+
+  @@unique([id, organisationId, restaurantLocationId], map: "batch_scope_key")
+  @@unique([id, organisationId, restaurantLocationId, unit], map: "batch_scope_unit_key")
+  @@index([organisationId, restaurantLocationId, productId], map: "batch_location_product_idx")
+  @@index([organisationId, restaurantLocationId, printedDeadlineAt], map: "batch_location_deadline_idx")
+  @@map("inventory_batches")
+}
+
+model InventoryContainer {
+  id String @id @default(uuid()) @db.Uuid
+  serial String @unique
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  storageLocationId String @map("storage_location_id") @db.Uuid
+  unit MeasurementUnit
+  initialQuantity Decimal @map("initial_quantity") @db.Decimal(20,6)
+  remainingQuantity Decimal @map("remaining_quantity") @db.Decimal(20,6)
+  disposition Disposition
+  state ContainerState @default(SEALED)
+  openedAt DateTime? @map("opened_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  discardedAt DateTime? @map("discarded_at") @db.Timestamptz(3)
+  afterOpeningDeadlineAt DateTime? @map("after_opening_deadline_at") @db.Timestamptz(3)
+  effectiveDeadlineAt DateTime? @map("effective_deadline_at") @db.Timestamptz(3)
+  batch InventoryBatch @relation(fields: [batchId, organisationId, restaurantLocationId, unit], references: [id, organisationId, restaurantLocationId, unit], onDelete: Restrict)
+  storage StorageLocation @relation(fields: [storageLocationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+  movements StockMovement[]
+
+  @@unique([id, batchId, organisationId, restaurantLocationId, unit])
+  @@index([organisationId, restaurantLocationId, disposition, effectiveDeadlineAt])
+  @@map("inventory_containers")
+}
+
+model StockMovement {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  containerId String? @map("container_id") @db.Uuid
+  quantity Decimal @db.Decimal(20,6)
+  unit MeasurementUnit
+  fromBucket StockBucket @map("from_bucket")
+  toBucket StockBucket @map("to_bucket")
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  recordedBy String @map("recorded_by")
+  reason String?
+  batch InventoryBatch @relation(fields: [batchId, organisationId, restaurantLocationId, unit], references: [id, organisationId, restaurantLocationId, unit], onDelete: Restrict)
+  container InventoryContainer? @relation(fields: [containerId, batchId, organisationId, restaurantLocationId, unit], references: [id, batchId, organisationId, restaurantLocationId, unit], onDelete: Restrict)
+
+  @@index([organisationId, restaurantLocationId, batchId, occurredAt, id])
+  @@map("stock_movements")
+}
+
+model StockRegistrationRequest {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  key String @db.VarChar(100)
+  payloadHash String @map("payload_hash") @db.Char(64)
+  recordedBy String @map("recorded_by")
+  receiptId String @unique @map("receipt_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  receipt StockReceipt @relation(fields: [receiptId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+
+  @@unique([receiptId, organisationId, restaurantLocationId], map: "registration_receipt_scope_key")
+  @@unique([organisationId, restaurantLocationId, key])
+  @@map("stock_registration_requests")
 }

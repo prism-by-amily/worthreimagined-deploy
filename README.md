@@ -1,9 +1,10 @@
-# Worth
+# Worth Reimagined
 
 See potential. Create opportunity.
 
 Food lifecycle management, predictive waste prevention and community redistribution.
-This repository contains the application scaffold, not operational food-safety or stock workflows.
+This application includes Neon Auth sign-in and organisation workspaces backed by
+Neon Postgres. Stock registration supports packaged containers and bulk quantities, delivery dispositions, historical snapshots and an append-only receipt ledger.
 
 ## Stack
 
@@ -23,20 +24,57 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. The starter screen, build and client generation work without database credentials.
+Open http://localhost:3000. Sign-in and workspace routes require the Neon environment below.
 
 ## Connect Neon
 
-1. Create/select a Neon **development branch**.
-2. Copy `.env.example` to `.env.local`.
-3. Set `DATABASE_URL` to the pooled connection string and `DIRECT_URL` to the unpooled connection string, with TLS enabled. Never use a `NEXT_PUBLIC_` prefix for secrets.
-4. Review `prisma/schema.prisma`, then run `npm run db:migrate -- --name init` to create and apply the first migration **to that development branch**.
-5. Run `npm run db:generate` after schema changes. Commit generated migration files, not the generated Prisma client.
+The local `.neon` link selects project `solitary-mountain-13405859`, branch
+`production`, as requested for the initial setup. The initial application migration
+was validated on a separate branch before being applied to production.
 
-No database has been provisioned or migrated by this scaffold. `getDb()` is server-only and creates the client lazily.
-The initial Organisation model is a schema starting point; there are no public database operations.
-Authentication, membership checks, tenant policies and tenant isolation tests must precede tenant-data endpoints.
+1. Install the CLI with `npm i -g neon@latest`, then sign in with `neon login`.
+2. For a new checkout, link the intended project and branch with `neon init`.
+   Use a development branch for subsequent schema work.
+3. Run `neon deploy`. `neon.ts` enables Auth; Postgres is included in the project.
+   Deploy pulls `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `NEON_AUTH_BASE_URL`
+   into `.env.local` (or `.env` if it exists).
+4. Add `NEON_AUTH_COOKIE_SECRET` to that same file, generated with
+   `openssl rand -base64 32`. Keep it server-only and stable across app instances.
+   Use separate secrets for separate environments. Never commit the env file.
+5. Apply committed migrations with `npm run db:deploy`. Create future migrations
+   on a development branch with `npm run db:migrate -- --name <change>`.
+6. Run `npm run db:generate` after schema changes. Commit migration files,
+   not the generated Prisma client.
+
+`getDb()` is server-only and retains the existing Prisma Neon adapter, with a
+pooled runtime connection. Prisma migrations use `DATABASE_URL_UNPOOLED`
+(`DIRECT_URL` is accepted as a legacy fallback).
 Production migrations use `npm run db:deploy` as a separate release step, never during web startup or build.
+
+Neon hosts identity, credentials and sessions in its managed `neon_auth` schema;
+Prisma manages only the application's public schema. `/api/auth/[...path]`
+proxies the SDK. Sign-up, sign-in and sign-out are available under `/auth/*` and
+`/dashboard`. The current branch allows email/password sign-up without mandatory
+email verification. The reset form uses Neon's emailed OTP flow; email delivery
+and reset-code completion require testing with an inbox you control.
+
+The organisation API reads only the signed-in user's memberships. Creating
+an organisation atomically creates an OWNER membership. Read/write handlers
+validate the session; writes also check the request origin. Clients cannot supply
+another user ID or assign themselves a role. Member invitations and role changes
+are not implemented yet. Do not expose inventory until its own resource-level
+membership checks and tenant isolation tests are in place.
+
+Repeated creation of the same name (ignoring case and surrounding whitespace)
+returns the existing organisation owned by that user. A serializable transaction
+with conflict retries prevents concurrent requests from creating duplicates.
+Existing duplicate records are preserved for reviewed cleanup. Organisation
+creation remains available through the API; the dashboard does not display
+organisation-management controls.
+
+Localhost Auth connections are enabled on the selected branch. Add your deployed
+web origin to Neon's trusted domains before testing a hosted app. This setup
+provisions backend services; it does not publish the Next.js frontend.
 
 ## Checks
 
@@ -50,6 +88,19 @@ npm start
 
 `/api/health` checks application liveness only; it does not probe database readiness.
 
+To test real services after `npm run build`, start `npm start -- --port 3100`, then:
+
+```sh
+WORTH_E2E_ALLOW_WRITES=1 npm run test:neon
+```
+
+The test requires an authenticated Neon CLI, the linked project, and matching
+local env. It creates two temporary Auth users and one organisation, verifies
+sign-up/sign-in/sign-out, session restoration, protected pages and APIs, persisted
+Postgres records, input/origin validation and cross-user isolation, then removes
+its fixtures. It does not verify email delivery. `WORTH_TEST_URL` can select a
+different localhost port. Never point it at an unrelated database or project.
+
 ## PWA
 
 The manifest supplies standalone installation metadata and PNG icons. The service worker registers only in production.
@@ -59,6 +110,145 @@ After visiting online and waiting for worker activation, offline navigation disp
 Only that public offline page is cached. Application data, API responses and mutations are not cached or queued.
 Live stock changes, reservations and approvals will require connectivity.
 The worker source is TypeScript (`src/pwa/service-worker.ts`); dev/build scripts generate the browser's JavaScript asset.
+
+## Dashboard shell
+
+`src/app/(public)` retains the landing and authentication pages with the animated
+brand background. `src/app/(app)` owns the authenticated application layout;
+route groups do not change public URLs. The shell verifies the session on the
+server and passes only the user's display name and email to client controls.
+Organisation APIs still use the existing membership-checked services. The
+dashboard shows its page heading and inventory KPI section without an
+organisation-management card.
+
+Shell components live in `src/components/app-shell`. Navigation is defined once
+in `src/lib/app-navigation.ts`; Dashboard and Inventory are enabled. A floating header spans
+the application above an 84px icon rail and an independently scrollable content
+area. The header adapts to two rows on tablets; mobile uses a compact floating
+header, accessible stock actions and a native navigation drawer. Rail tooltips
+support pointer hover, keyboard focus and Escape, and render outside the scroll
+container to avoid clipping. Search and navigation dialogs use native focus
+management; profile and notification disclosures support Escape and outside dismissal.
+Colours reuse the existing emerald primary and semantic CSS variables. No new
+dependencies are required.
+
+Interface text uses the bundled Manrope variable font through `next/font/local`,
+including dashboard headings. The existing serif wordmark is preserved. Font
+files and the SIL Open Font License are in `src/app/fonts`; font loading does not
+require Google requests at runtime or during builds.
+
+Restaurant selection and Add Stock use authenticated inventory services. Scan QR,
+global search and notifications retain explicit unavailable states. A missing
+inventory migration produces an activation notice rather than fabricated data.
+
+## Stock registration and inventory
+
+The Add Stock drawer preserves the floating shell, Manrope and emerald tokens.
+Choose an authorised restaurant, select/create a product and supplier, enter one
+or more lot/date combinations, record delivery checks and accepted/rejected/
+quarantined quantities, then optionally record purchase costs. Unknown costs,
+allergens and opening rules stay unknown. New catalogue drafts, receipt, batches,
+retained containers, movement events and idempotency result commit atomically.
+
+Open Inventory in the sidebar, the dashboard's total-stock card, or the View
+inventory link after registration. The `/inventory` page shows batches for the
+selected restaurant, with search by product, brand, barcode, batch, supplier or
+invoice and filters for accepted, quarantined or rejected stock. Expand a batch
+for its product snapshot, allergens/opening instructions, delivery checks,
+quantities, supplier and purchase information. Missing information remains
+explicitly unknown. Results use 25-batch pages; container balances are aggregated
+in the database. Both page queries and restaurant assignments are revalidated on
+the server. Read access does not require stock-registration permission.
+
+Owners/admins can create restaurants/storage and register stock throughout their
+organisation. Members need explicit location assignments and registration
+permission. `PUT /api/restaurant-locations/[id]/members` manages assignments for
+existing organisation members; it does not implement invitations or new identity.
+Active-location cookies are candidate IDs only and are revalidated on every
+request. The server derives the actor and organisation; it recalculates quantities
+and values. JSON write endpoints check origin, validate bounded input and reject
+client staff identifiers, organisation overrides and calculated totals.
+
+A registration requires `Idempotency-Key`. Repeated/concurrent equivalent requests
+return one receipt; a changed payload with the same key is rejected. Database
+transactions use Serializable isolation and bounded conflict retries. Packaged
+accepted/quarantined stock has individual container serials; bulk uses decimal
+balances. Rejections remain traceable but never add usable stock. Quarantine is
+also excluded. Receipt movements are recorded once, not again at batch level.
+
+The catalogue and physical stock remain distinct:
+
+- Organisation catalogue: product categories, products, suppliers.
+- Restaurant scope: restaurant locations, location memberships, storage locations.
+- Delivery history: stock receipts and immutable product/safety/cost snapshots in batches.
+- Inventory: batches and independently trackable retained containers.
+- Audit/retries: append-only stock movements and scoped stock registration requests.
+
+Quantities and money use PostgreSQL Decimal(20,6) and Prisma Decimal arithmetic.
+Only explicit compatible unit conversions are supported: kg/g, litres/ml and whole
+pieces. Printed dates use DATE; lifecycle events use TIMESTAMPTZ. The Temporal
+polyfill handles local-midnight cutoffs and London DST without fixed UTC offsets.
+Use-by expiry prevents usable acceptance; uncertain dates, compromised packaging
+or unmet applicable delivery-temperature checks require rejection/quarantine.
+Past best-before acceptance needs owner/admin quality review. Manufacturer lots
+remain separate from internal IDs. Verified opening/allergen rules need evidence;
+missing rules never produce invented shelf life or inferred allergen absence.
+Opening/consumption workflows, forecasting and label printing are not implemented.
+
+## Dashboard KPIs
+
+The existing cards now read actual batches for the verified restaurant and one
+snapshot. They exclude rejected/quarantined, consumed/discarded and expired use-by
+stock. Counts do not add incompatible quantity units. Expiry windows count each
+batch once and keep urgent stock a subset of the ten-day expiry window, with best-before
+quality dates distinguished. Purchase value covers usable stock and explicitly
+reports unknown-cost batches/partial valuations. Risk and surplus predictions
+remain unavailable. No restaurant is silently selected.
+
+Server-rendered cards, container-query grids and matched loading skeletons remain
+in `src/components/dashboard`. Development examples stay in `tests/fixtures` and
+are never imported by application code.
+
+## Inventory migrations and isolated verification
+
+Three additive migrations follow the existing organisation migration:
+
+1. `20261204120000_inventory_locations_catalogue`: restaurants, assignments, storage and catalogue.
+2. `20261204120100_stock_registration`: receipts, batches, containers, ledger and idempotency.
+3. `20261204120200_inventory_integrity`: finite/balanced quantity checks, scoped foreign keys,
+   append-only ledger enforcement and deferred receipt/container reconciliation.
+
+These migrations have been applied only to development branch
+`dev-stock-registration-20261204` (`br-weathered-tree-bj1nbvt4`). It expires
+**11 December 2026 at 18:00 UTC**. Production has not been migrated.
+`scripts/inventory-dev.mjs` injects branch-specific database/Auth connections into
+child processes using existing credentials; it never changes `.env` or `.neon`.
+The runner refuses use after expiry. All deployment migrations require the direct
+connection. Review the SQL and validation results before explicitly deploying to
+production. Do not run `db:deploy` against production merely to preview this work.
+
+`npm run dev:inventory` runs a live development preview on localhost:3200, using
+its own `.next-inventory` output so other dev servers and production builds do not
+interfere with it. Code changes update the preview automatically. To verify a
+production build instead, run `node scripts/inventory-dev.mjs start` after building.
+
+```sh
+npm run test:inventory
+npm run build
+node scripts/inventory-dev.mjs migrate
+npm run dev:inventory
+# In another terminal, while the isolated app is running on localhost:3200:
+WORTH_INVENTORY_TEST_ALLOW_WRITES=1 npm run test:inventory:integration
+```
+
+The unit suite checks quantity/cost arithmetic, validation, safety information and
+London DST. The integration suite refuses production connections. It creates
+isolated accounts and inventory fixtures to verify bottles, bulk, split lots,
+partial/rejected/quarantined receipts, expiry rules, unknown costs, same-key
+concurrency, rollback, ledger immutability and cross-tenant/location permissions.
+Temporary Auth accounts are removed; append-only inventory fixtures remain only
+on the expiring development branch. Browser visual testing still requires an
+available browser automation host.
 
 ## Structure and next phase
 
@@ -72,11 +262,11 @@ public/               PWA assets and offline fallback
 workers/              Background-processing design boundary
 ```
 
-Next: choose authentication; implement users, organisation memberships and permissions;
-then add site-scoped inventory services with audited transactional stock changes.
+Next: implement reviewed opening/consumption workflows and individual container
+QR labels, then member invitations and fuller access-management interfaces.
 Keep business rules in server-side services shared by route handlers and the future worker.
 Forecasts, expiry alerts and exports will run in a separate TypeScript worker rather than in web requests.
-No worker runtime, authentication provider, inventory algorithm or live business data is included yet.
+No worker runtime or predictive forecasting algorithm is included yet.
 
 References: [Next.js PWA guidance](https://nextjs.org/docs/app/guides/progressive-web-apps),
 [Neon and Prisma](https://neon.com/docs/guides/prisma).
