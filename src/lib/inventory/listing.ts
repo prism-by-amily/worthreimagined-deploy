@@ -60,7 +60,7 @@ export function recordedProduct(value: unknown): Partial<ProductDraft> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const source = value as Record<string, unknown>;
   const result: Record<string, unknown> = {};
-  for (const key of ["name", "brand", "barcode", "packagingType", "storageInstructions", "manufacturerOpeningInstructions", "openingLifeHours", "openingRuleVerification", "safetyEvidence", "allergenVerification", "storageType"] as const) {
+  for (const key of ["name", "brand", "barcode", "packagingType", "storageInstructions", "manufacturerOpeningInstructions", "openingLifeHours", "openingRuleVerification", "afterOpeningStorageType", "afterOpeningStorageInstructions", "openingRuleEvidence", "safetyEvidence", "allergenVerification", "storageType"] as const) {
     if (typeof source[key] === "string") result[key] = source[key];
   }
   if (Array.isArray(source.allergens) && source.allergens.every((item) => typeof item === "string")) result.allergens = source.allergens;
@@ -68,7 +68,7 @@ export function recordedProduct(value: unknown): Partial<ProductDraft> {
 }
 
 export type InventoryItem = {
-  id: string; code: string; name: string; brand: string | null; category: string | null;
+  id: string; productId: string; code: string; name: string; brand: string | null; category: string | null;
   manufacturerBatchNumber: string | null; missingBatchReason: string | null;
   trackingMode: "PACKAGED" | "BULK"; unit: Unit; quantityQuality: "VERIFIED" | "ESTIMATED";
   quantityPerContainer: string | null; receivedQuantity: string; acceptedQuantity: string;

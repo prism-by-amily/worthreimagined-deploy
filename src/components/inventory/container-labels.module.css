@@ -1,0 +1,38 @@
+.controls { max-width: 960px; margin-bottom: 28px; }
+.controls > a, .containerCard > a { display: inline-block; margin-bottom: 20px; color: var(--primary); text-decoration: underline; text-underline-offset: 4px; }
+.controls > p { margin-top: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.printToolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+.sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 960px; }
+.label { padding: 16px; border: 1px dashed #777; background: #fff; color: #000; break-inside: avoid; overflow-wrap: anywhere; }
+.label h2 { margin: 0 0 10px; font-size: 16px; font-weight: 700; line-height: 1.4; }
+.labelBody { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 10px; align-items: start; }
+.qr { display: block; background: #fff; }
+.qr svg { display: block; width: 100%; height: auto; }
+.label dl { margin: 0; font-size: 12px; line-height: 1.45; }
+.label dl > div + div { margin-top: 8px; }
+.label dt { font-weight: 700; }
+.label dd { margin: 0; }
+.label .expiry { font-size: 14px; }
+.containerPage { max-width: 700px; margin: 0 auto; padding: 32px 20px 60px; }
+.containerCard { margin-top: 32px; padding: 28px; border: 1px solid var(--border); border-radius: 18px; background: var(--primary-foreground); }
+.containerCard h1 { margin: 8px 0 12px; font-size: 28px; font-weight: 700; overflow-wrap: anywhere; }
+.containerCard p { line-height: 1.7; }
+.eyebrow { color: var(--muted-foreground); font-size: 14px; }
+.containerExpiry { margin-top: 20px; font-weight: 700; }
+.containerDetails { display: grid; gap: 18px; margin: 24px 0; }
+.containerDetails dt { margin-bottom: 4px; color: var(--muted-foreground); font-size: 14px; }
+.containerDetails dd { overflow-wrap: anywhere; }
+@media (max-width: 800px) { .sheet { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) { .labelBody { grid-template-columns: 110px minmax(0, 1fr); } .containerCard { padding: 20px; } }
+@media print {
+  @page { size: A4 portrait; margin: 10mm; }
+  .controls { display: none !important; }
+  .printPage { margin: 0; padding: 0; }
+  .sheet { display: block; max-width: none; font-size: 0; }
+  .label { display: inline-block; vertical-align: top; width: 92mm; min-height: 60mm; margin: 0 1.5mm 3mm; padding: 3mm; border: .2mm dashed #777; page-break-inside: avoid; break-inside: avoid; }
+  .label h2 { margin-bottom: 2mm; font-size: 11pt; }
+  .labelBody { grid-template-columns: 32mm minmax(0, 1fr); gap: 2mm; }
+  .label dl { font-size: 9pt; }
+  .label dl > div + div { margin-top: 1.5mm; }
+  .label .expiry { font-size: 10pt; }
+}

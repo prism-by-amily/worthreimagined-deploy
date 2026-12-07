@@ -193,7 +193,90 @@ or unmet applicable delivery-temperature checks require rejection/quarantine.
 Past best-before acceptance needs owner/admin quality review. Manufacturer lots
 remain separate from internal IDs. Verified opening/allergen rules need evidence;
 missing rules never produce invented shelf life or inferred allergen absence.
-Opening/consumption workflows, forecasting and label printing are not implemented.
+Opening/consumption workflows and forecasting are not implemented.
+
+## Product opening rules — Step 1
+
+When registering a new product, use the After opening section to record its exact
+use-within duration in hours or days, required storage after opening, manufacturer
+instructions and opening-rule evidence. One day is exactly 24 elapsed hours.
+Unknown rules remain unknown; a verified rule requires all four parts. Sealed
+stock storage and its delivery checks remain separate from storage after opening.
+
+For an existing product, open Inventory, expand a batch, and choose the Manage
+opening rule button beside Product details. Owners/admins can save or verify the rule;
+assigned members can read it. The server records the verifier and verification
+time. Changing a verified rule in the form resets its status to awaiting
+verification. Opening-rule evidence is separate from allergen/temperature evidence.
+
+The additive migration `20261204150000_product_opening_rules` adds the rule fields
+and a database constraint. Existing catalogue rules previously marked verified
+need review because their after-opening storage was not recorded. Existing rule
+instructions/evidence are retained; historical delivery snapshots and physical
+stock counts are not changed. Current-rule edits apply to future product snapshots.
+
+This step configures product rules. Physical opening, consumption
+and disposal actions remain the next steps. They must use an explicit opening time
+and preserve the rule used to calculate each container's deadline.
+
+## Container QR labels — Step 2
+
+In Inventory, choose **QR labels** directly below a packaged batch. The sheet uses
+every existing `InventoryContainer` ID/serial: twenty
+retained cartons give twenty labels, including quarantined containers with a clear
+quarantine marker. Reprints use the same QR and serial. Rejected deliveries and
+bulk stock have no individual containers and produce no labels. No migration or
+stock mutation is needed.
+
+Each label shows the product name from the historical batch snapshot, internal
+batch reference, full readable container serial and printed use-by/best-before
+date. Unknown and non-applicable dates remain explicit. Print on A4 at 100% scale,
+with browser headers/footers off, and cut along the borders. The black-and-white
+vector QRs include their own quiet zone and print without background graphics.
+
+Set server-only `WORTH_APP_URL` to the **HTTPS origin of this deployment**, using
+a stable URL for permanent labels. Phone sign-in uses Secure cookies and requires
+HTTPS. There is no fallback to request headers or localhost.
+Missing, malformed, placeholder and loopback origins block QR generation and
+printing. Confirm the origin opens this same app on a phone before attaching
+labels. Add the deployed origin to Neon Auth's trusted domains when deploying.
+
+For temporary phone testing on the same Wi-Fi, create gitignored
+`.env.inventory.local` (loaded only by the isolated inventory runner):
+
+```dotenv
+WORTH_APP_URL="https://YOUR_MAC_LAN_IP:3200"
+WORTH_INVENTORY_HOST="0.0.0.0"
+WORTH_INVENTORY_TLS_KEY=".cache/inventory-lan-key.pem"
+WORTH_INVENTORY_TLS_CERT=".cache/inventory-lan-cert.pem"
+```
+
+Create a development certificate/key at those paths with SAN entries for the
+actual LAN IP, `127.0.0.1` and `localhost`; keep the key private and gitignored.
+Register only the HTTPS LAN origin on the isolated development Auth branch:
+
+```bash
+neon neon-auth domain add https://YOUR_MAC_LAN_IP:3200 --project-id solitary-mountain-13405859 --branch br-weathered-tree-bj1nbvt4
+```
+
+Restart `npm run dev:inventory`, then open that HTTPS LAN URL on the phone and
+accept/trust its development certificate for testing. macOS must
+allow the incoming connection; disable Wi-Fi client isolation if applicable.
+Use the actual current LAN IP, not `YOUR_MAC_LAN_IP`; these temporary labels stop
+working when the IP changes, the certificate expires or the preview stops. The
+local preview also uses HTTPS when these TLS variables are set.
+`WORTH_INVENTORY_PORT` can
+override the preview port; include the same port in `WORTH_APP_URL`. This local
+file never configures production. Do not retain development labels for live stock.
+
+QRs open `/inventory/containers/[id]`. The detail page and JSON endpoint require
+a server-verified session, organisation membership and access to the container's
+non-archived restaurant (owner/admin or assigned member). Read-only assignments
+can view labels/details. Scans do not depend on an active-location cookie and do
+not change it. Sign-in preserves only a validated container path; outsiders,
+unassigned members and archived locations receive not-found responses. Scanning
+and printing do not open containers or calculate deadlines/countdowns. Opening
+and disposal actions remain for later steps.
 
 ## Dashboard KPIs
 
@@ -211,16 +294,19 @@ are never imported by application code.
 
 ## Inventory migrations and isolated verification
 
-Three additive migrations follow the existing organisation migration:
+Four additive migrations follow the existing organisation migration:
 
 1. `20261204120000_inventory_locations_catalogue`: restaurants, assignments, storage and catalogue.
 2. `20261204120100_stock_registration`: receipts, batches, containers, ledger and idempotency.
 3. `20261204120200_inventory_integrity`: finite/balanced quantity checks, scoped foreign keys,
    append-only ledger enforcement and deferred receipt/container reconciliation.
+4. `20261204150000_product_opening_rules`: verified opening duration, after-opening storage and evidence.
 
-These migrations have been applied only to development branch
+These migrations were validated on development branch
 `dev-stock-registration-20261204` (`br-weathered-tree-bj1nbvt4`). It expires
-**11 December 2026 at 18:00 UTC**. Production has not been migrated.
+**11 December 2026 at 18:00 UTC**. Opening-rule changes were also tested on the
+separate `dev-opening-rules-20261204` branch, which expires at the same time.
+Deployment status is specific to each database; check it with `npx prisma migrate status`.
 `scripts/inventory-dev.mjs` injects branch-specific database/Auth connections into
 child processes using existing credentials; it never changes `.env` or `.neon`.
 The runner refuses use after expiry. All deployment migrations require the direct
@@ -262,8 +348,8 @@ public/               PWA assets and offline fallback
 workers/              Background-processing design boundary
 ```
 
-Next: implement reviewed opening/consumption workflows and individual container
-QR labels, then member invitations and fuller access-management interfaces.
+Next: implement reviewed opening/consumption and confirmed disposal workflows,
+then member invitations and fuller access-management interfaces.
 Keep business rules in server-side services shared by route handlers and the future worker.
 Forecasts, expiry alerts and exports will run in a separate TypeScript worker rather than in web requests.
 No worker runtime or predictive forecasting algorithm is included yet.

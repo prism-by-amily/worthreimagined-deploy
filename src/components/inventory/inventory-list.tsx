@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ChevronDown, ChevronLeft, ChevronRight, Clock3, Package, Search } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Clock3, Lightbulb, Package, QrCode, Search, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatCount } from "@/lib/dashboard/format";
 import { expiryNotice } from "@/lib/inventory/expiry";
+import { openingDurationLabel } from "@/lib/inventory/opening-rules";
 import { INVENTORY_PAGE_SIZE, inventoryFilters, inventoryHref, stockDate, stockMoney, stockQuantity, type InventoryItem, type InventoryListing } from "@/lib/inventory/listing";
 import { RefreshInventory } from "./refresh-inventory";
 import styles from "./inventory-list.module.css";
@@ -25,7 +26,7 @@ function BatchDetails({ item, timeZone }: { item: InventoryItem; timeZone: strin
   const product = item.product;
   const allergens = product.allergens?.length ? product.allergens.join(", ") : product.allergens?.length === 0 && product.allergenVerification === "VERIFIED" ? "Verified no declared allergens" : "Unknown";
   return <div className={styles.details}>
-    <section aria-labelledby={`product-${item.id}`}><h3 id={`product-${item.id}`}>Product details</h3><p className={styles.hint}>Product information recorded when this batch was registered.</p>
+    <section aria-labelledby={`product-${item.id}`}><div className={styles.productHeading}><h3 id={`product-${item.id}`}>Product details</h3><Button asChild className={styles.openingRuleButton}><Link href={`/inventory/products/${item.productId}/opening-rule`}><Clock3 size={16} aria-hidden="true" />Manage opening rule<ArrowRight size={16} aria-hidden="true" /></Link></Button></div><p className={styles.hint}>Product information recorded when this batch was registered.</p>
       <dl className={styles.detailGrid}>
         <Detail label="Product name">{product.name ?? item.name}</Detail><Detail label="Brand">{product.brand}</Detail>
         <Detail label="Barcode">{product.barcode}</Detail><Detail label="Packaging">{product.packagingType}</Detail>
@@ -34,7 +35,8 @@ function BatchDetails({ item, timeZone }: { item: InventoryItem; timeZone: strin
         <Detail label="Required storage">{words(product.storageType)}</Detail><Detail label="Storage instructions">{product.storageInstructions}</Detail>
         <Detail label="Allergens / may contain">{allergens}</Detail><Detail label="Allergen verification">{words(product.allergenVerification)}</Detail>
         <Detail label="Manufacturer opening instructions">{product.manufacturerOpeningInstructions}</Detail>
-        <Detail label="Shelf life after opening">{product.openingLifeHours ? `${product.openingLifeHours} hours` : "Unknown"}</Detail>
+        <Detail label="Shelf life after opening">{openingDurationLabel(product.openingLifeHours ?? null)}</Detail>
+        <Detail label="Storage after opening">{words(product.afterOpeningStorageType)}</Detail><Detail label="Storage instructions after opening">{product.afterOpeningStorageInstructions}</Detail><Detail label="Opening-rule evidence">{product.openingRuleEvidence}</Detail>
         <Detail label="Opening-rule verification">{words(product.openingRuleVerification)}</Detail><Detail label="Verification evidence">{product.safetyEvidence}</Detail>
       </dl>
     </section>
@@ -70,11 +72,23 @@ export function InventoryList({ listing }: { listing: InventoryListing }) {
   const filtered = Boolean(search.q || search.filter !== "all");
   return <div className={styles.inventory}>
     <form action="/inventory" method="get" className={styles.toolbar} role="search" aria-label="Search inventory">
-      <label className={styles.search}><span className="sr-only">Search inventory</span><Search size={18} aria-hidden="true" /><input type="search" name="q" defaultValue={search.q} maxLength={150} placeholder="Search product, batch, supplier or invoice" /></label>
-      <label className={styles.filter}><span className="sr-only">Stock filter</span><select name="filter" defaultValue={search.filter}>{inventoryFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}</select></label>
-      <Button type="submit">Search</Button>{filtered && <Button asChild variant="outline"><Link href="/inventory">Clear filters</Link></Button>}
+      <label className={styles.search}>
+        <span className="sr-only">Search inventory by product, batch, supplier or invoice</span>
+        <span className={styles.searchIcon}><Search size={19} strokeWidth={1.8} aria-hidden="true" /></span>
+        <input type="search" name="q" defaultValue={search.q} maxLength={150} placeholder="Search product, batch, supplier or invoice" />
+      </label>
+      <div className={styles.searchActions}>
+        <label className={styles.filter}>
+          <span className="sr-only">Stock filter</span>
+          <SlidersHorizontal size={16} strokeWidth={1.8} aria-hidden="true" />
+          <select name="filter" defaultValue={search.filter}>{inventoryFilters.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}</select>
+          <ChevronDown className={styles.filterChevron} size={15} aria-hidden="true" />
+        </label>
+        <Button type="submit" className={styles.searchButton}>Search<ArrowRight size={16} aria-hidden="true" /></Button>
+        {filtered && <Link href="/inventory" className={styles.clearFilters}><X size={15} aria-hidden="true" /><span>Clear filters</span></Link>}
+      </div>
     </form>
-    <div className={styles.listHeading}><div><h2>{formatCount(total)} registered {total === 1 ? "batch" : "batches"}{filtered ? " found" : ""}</h2><p>Expand a batch to see product and delivery details.</p></div><RefreshInventory /></div>
+    <div className={styles.listHeading}><div><h2>{formatCount(total)} registered {total === 1 ? "batch" : "batches"}{filtered ? " found" : ""}</h2></div><RefreshInventory /></div>
     {items.length === 0 ? <section className={styles.empty}><Package size={32} strokeWidth={1.5} aria-hidden="true" /><h3>{filtered ? "No matching stock" : "No stock registered yet"}</h3><p>{filtered ? "Try a different product name, batch number or stock filter." : "Use Add stock in the header to register your first delivery for this restaurant."}</p>{filtered && <Link href="/inventory">Show all batches</Link>}</section> : <>
       <div className={styles.columns} aria-hidden="true"><span>Product / batch</span><span>Stock remaining</span><span>Printed date</span><span>Storage</span><span /></div>
       <ul className={styles.list} aria-label="Registered stock batches">{items.map((item) => {
@@ -82,7 +96,7 @@ export function InventoryList({ listing }: { listing: InventoryListing }) {
         const dateUnverified = item.dateType === "UNKNOWN" || (item.dateType !== "NOT_APPLICABLE" && !item.printedExpiryDate);
         const retained = Number(item.acceptedRemaining) > 0 || Number(item.quarantinedRemaining) > 0;
         const expiry = retained ? expiryNotice(item.dateType, item.printedExpiryDate, asOf, timeZone) : null;
-        return <li key={item.id}><details className={styles.batch} data-expiry={expiry?.tone}>
+        return <li key={item.id} className={styles.batchCard} data-expiry={expiry?.tone}><details className={styles.batch} data-expiry={expiry?.tone}>
           <summary className={styles.batchSummary} aria-label={`View product details for ${item.name}, batch ${item.manufacturerBatchNumber ?? item.code}${expiry ? `, ${expiry.label}` : ""}`}>
             <div className={styles.product}><strong>{item.name}</strong><span>{[item.brand, item.category].filter(Boolean).join(" · ") || item.supplier}</span>{expiry && <span className={styles.expiryBadge} data-tone={expiry.tone}><Clock3 size={13} aria-hidden="true" /><span>{expiry.label}</span></span>}<span className={styles.batchCode}>Batch {item.manufacturerBatchNumber ?? item.code}</span></div>
             <div className={styles.quantity}><span className={styles.mobileLabel}>Stock remaining</span><strong>{stockQuantity(item.acceptedRemaining, item.unit)}</strong><span>Accepted remaining</span>{item.quarantinedRemaining !== "0" && <span className={styles.attention}>{stockQuantity(item.quarantinedRemaining, item.unit)} quarantined</span>}{item.trackingMode === "PACKAGED" && <span>{formatCount(item.remainingContainerCount)} containers retained</span>}{item.quantityQuality === "ESTIMATED" && <span className={styles.badge}>Estimated quantity</span>}</div>
@@ -91,10 +105,29 @@ export function InventoryList({ listing }: { listing: InventoryListing }) {
             <ChevronDown className={styles.chevron} size={18} aria-hidden="true" />
           </summary>
           <BatchDetails item={item} timeZone={timeZone} />
-        </details></li>;
+        </details>
+          {item.trackingMode === "PACKAGED" && <div className={styles.batchActions}>
+            <p>View and print a QR label for each container.</p>
+            <Button asChild variant="outline" className={styles.qrButton}><Link href={`/inventory/batches/${item.id}/labels`} aria-label={`QR labels for ${item.name}, batch ${item.manufacturerBatchNumber ?? item.code}`}><QrCode size={17} aria-hidden="true" />QR labels</Link></Button>
+          </div>}
+        </li>;
       })}</ul>
       <nav className={styles.pagination} aria-label="Inventory pages"><span>Showing {formatCount((search.page - 1) * INVENTORY_PAGE_SIZE + 1)}–{formatCount(Math.min(search.page * INVENTORY_PAGE_SIZE, total))} of {formatCount(total)}</span><div>{search.page > 1 && <Button asChild variant="outline"><Link href={inventoryHref(search, search.page - 1)}><ChevronLeft size={16} aria-hidden="true" />Previous</Link></Button>}<span>Page {formatCount(search.page)} of {formatCount(pages)}</span>{search.page < pages && <Button asChild variant="outline"><Link href={inventoryHref(search, search.page + 1)}>Next<ChevronRight size={16} aria-hidden="true" /></Link></Button>}</div></nav>
     </>}
-    <p className={styles.footnote}>Expiry reminders cover today and the next 10 days in the restaurant’s timezone. Quantities reflect accepted and quarantined stock remaining. Rejected amounts and delivery costs are recorded in each batch’s details. Printed dates and checks still apply.</p>
+    <details className={styles.insights}>
+      <summary className={styles.insightsTrigger}>
+        <Lightbulb size={17} strokeWidth={1.8} aria-hidden="true" />
+        <span>Inventory insights</span>
+        <ChevronDown className={styles.insightsChevron} size={14} aria-hidden="true" />
+      </summary>
+      <div className={styles.insightsContent}>
+        <ul>
+          <li>Expiry reminders cover today and the next 10 days in the restaurant’s timezone.</li>
+          <li>Quantities reflect accepted and quarantined stock remaining.</li>
+          <li>Rejected amounts and delivery costs are recorded in each batch’s details.</li>
+          <li>Printed dates and checks still apply.</li>
+        </ul>
+      </div>
+    </details>
   </div>;
 }

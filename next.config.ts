@@ -1,7 +1,14 @@
 import type { NextConfig } from "next";
 
+function inventoryDevOrigins(): string[] {
+  if (process.env.WORTH_INVENTORY_DEV !== "1") return [];
+  try { return [new URL(process.env.WORTH_APP_URL ?? "").hostname]; }
+  catch { return []; }
+}
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  allowedDevOrigins: inventoryDevOrigins(),
   // Keep the isolated inventory preview independent of other dev/build servers.
   distDir: process.env.WORTH_INVENTORY_DEV === "1" ? ".next-inventory" : ".next",
   async headers() {

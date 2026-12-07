@@ -3,7 +3,7 @@
 import { config } from "dotenv";
 import { spawn } from "node:child_process";
 
-config({ path: [".env.local", ".env"], quiet: true });
+config({ path: [".env.inventory.local", ".env.local", ".env"], quiet: true });
 const host = "ep-rough-thunder-bj6lpq2a.c-3.eu-west-2.aws.neon.tech";
 const branchId = "br-weathered-tree-bj1nbvt4";
 const expiresAt = "2026-12-11T18:00:00Z";
@@ -15,6 +15,12 @@ function branchUrl(value, pooled) {
   return url.toString();
 }
 const action = process.argv[2];
+const previewHost = process.env.WORTH_INVENTORY_HOST ?? "127.0.0.1";
+const previewPort = process.env.WORTH_INVENTORY_PORT ?? "3200";
+const tlsKey = process.env.WORTH_INVENTORY_TLS_KEY;
+const tlsCert = process.env.WORTH_INVENTORY_TLS_CERT;
+if (Boolean(tlsKey) !== Boolean(tlsCert)) throw new Error("Configure both WORTH_INVENTORY_TLS_KEY and WORTH_INVENTORY_TLS_CERT.");
+const tlsArgs = tlsKey && tlsCert ? ["--experimental-https", "--experimental-https-key", tlsKey, "--experimental-https-cert", tlsCert] : [];
 const env = {
   ...process.env,
   DATABASE_URL: branchUrl(process.env.DATABASE_URL, true),
@@ -23,12 +29,16 @@ const env = {
   NEON_BRANCH: branchId,
   WORTH_INVENTORY_TEST_BRANCH: branchId,
   ...(action === "dev" ? { WORTH_INVENTORY_DEV: "1" } : {}),
+  ...(action === "integration" && tlsCert ? {
+    NODE_EXTRA_CA_CERTS: tlsCert,
+    WORTH_TEST_URL: process.env.WORTH_TEST_URL ?? `https://localhost:${previewPort}`,
+  } : {}),
 };
 const commands = {
   migrate: [process.execPath, ["node_modules/prisma/build/index.js", "migrate", "deploy"]],
-  dev: [process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", "3200"]],
-  start: [process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "3200"]],
-  integration: [process.execPath, ["--experimental-transform-types", "scripts/test-inventory-integration.ts"]],
+  dev: [process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", previewHost, "--port", previewPort, ...tlsArgs]],
+  start: [process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", previewHost, "--port", previewPort]],
+  integration: [process.execPath, ["--experimental-transform-types", "--import", "./tests/inventory/register.mjs", "scripts/test-inventory-integration.ts"]],
 };
 if (!commands[action]) throw new Error("Choose migrate, dev, start or integration.");
 console.log(`Inventory development branch: ${branchId} (expires ${expiresAt})`);

@@ -1,9 +1,10 @@
 import "server-only";
 import { InventoryError, missingInventorySchema } from "./errors";
+import { sameRequestOrigin } from "@/lib/request-origin";
 
 export function json(data:unknown,status=200) { return Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}}); }
 export async function input(request:Request):Promise<unknown> {
-  if(request.headers.get("origin")!==new URL(request.url).origin) throw new InventoryError(403,"Invalid request origin.");
+  if(!sameRequestOrigin(request)) throw new InventoryError(403,"Invalid request origin.");
   if(!request.headers.get("content-type")?.startsWith("application/json")) throw new InventoryError(400,"Send JSON input.");
   if(Number(request.headers.get("content-length"))>150000) throw new InventoryError(413,"This request is too large.");
   const raw=await request.text();

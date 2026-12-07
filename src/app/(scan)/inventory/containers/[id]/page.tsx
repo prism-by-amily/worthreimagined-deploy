@@ -1,0 +1,49 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { connection } from "next/server";
+import { notFound, redirect } from "next/navigation";
+import { Brand } from "@/components/brand";
+import { getContainer } from "@/lib/inventory/containers";
+import { containerHref, printedExpiryLabel } from "@/lib/inventory/container-labels";
+import { InventoryError } from "@/lib/inventory/errors";
+import { stockQuantity } from "@/lib/inventory/listing";
+import styles from "@/components/inventory/container-labels.module.css";
+
+export const metadata: Metadata = { title: "Container details", robots: { index: false, follow: false } };
+
+async function load(id: string) {
+  try { return await getContainer(id); }
+  catch (error) {
+    if (error instanceof InventoryError) {
+      if (error.status === 401) redirect(`/auth/sign-in?next=${encodeURIComponent(containerHref(id))}`);
+      if ([404, 422].includes(error.status)) notFound();
+    }
+    throw error;
+  }
+}
+
+// A focused scan destination, outside the active-location workspace layout:
+// phones may have no location cookie, and sign-in must retain this exact QR.
+export default async function ContainerPage({ params }: { params: Promise<{ id: string }> }) {
+  await connection();
+  const container = await load((await params).id);
+  return <main id="main" className={styles.containerPage}>
+    <Brand />
+    <section className={styles.containerCard} aria-labelledby="container-heading">
+      <p className={styles.eyebrow}>Container details</p>
+      <h1 id="container-heading">{container.productName}</h1>
+      <p>{container.organisationName} · {container.locationName}</p>
+      <p className={styles.containerExpiry}>{printedExpiryLabel(container.dateType, container.printedExpiryDate)}</p>
+      <dl className={styles.containerDetails}>
+        <div><dt>Container identifier</dt><dd>{container.serial}</dd></div>
+        <div><dt>Batch</dt><dd>{container.batchCode}</dd></div>
+        <div><dt>Manufacturer batch</dt><dd>{container.manufacturerBatchNumber ?? "Not recorded"}</dd></div>
+        <div><dt>State</dt><dd>{container.state.toLowerCase()}</dd></div>
+        <div><dt>Disposition</dt><dd>{container.disposition.toLowerCase()}</dd></div>
+        <div><dt>Remaining quantity</dt><dd>{stockQuantity(container.remainingQuantity, container.unit)}</dd></div>
+        <div><dt>Storage</dt><dd>{container.storage}</dd></div>
+      </dl>
+      <Link href="/inventory">Back to Inventory</Link>
+    </section>
+  </main>;
+}

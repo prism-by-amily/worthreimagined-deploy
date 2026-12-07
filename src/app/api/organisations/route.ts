@@ -1,4 +1,5 @@
 import { createOrganisation, currentUser, listOrganisations } from "@/lib/organisations";
+import { sameRequestOrigin } from "@/lib/request-origin";
 
 export async function GET() {
   const memberships = await listOrganisations();
@@ -8,7 +9,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   if (!(await currentUser())) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  if (request.headers.get("origin") !== new URL(request.url).origin) {
+  if (!sameRequestOrigin(request)) {
     return Response.json({ error: "Invalid origin" }, { status: 403 });
   }
   let body: unknown;

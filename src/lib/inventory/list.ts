@@ -36,7 +36,7 @@ export async function listInventory(context: InventoryContext, search: Inventory
     const batches = await tx.inventoryBatch.findMany({
       where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: INVENTORY_PAGE_SIZE, skip: (page - 1) * INVENTORY_PAGE_SIZE,
       select: {
-        id: true, internalCode: true, manufacturerBatchNumber: true, missingBatchReason: true,
+        id: true, productId: true, internalCode: true, manufacturerBatchNumber: true, missingBatchReason: true,
         trackingMode: true, unit: true, quantityQuality: true, quantityPerContainer: true,
         receivedQuantity: true, acceptedQuantity: true, quarantinedQuantity: true, rejectedQuantity: true,
         bulkAvailableQuantity: true, bulkQuarantinedQuantity: true,
@@ -59,7 +59,7 @@ export async function listInventory(context: InventoryContext, search: Inventory
       const accepted = groups.find((group) => group.batchId === batch.id && group.disposition === "ACCEPTED");
       const quarantined = groups.find((group) => group.batchId === batch.id && group.disposition === "QUARANTINED");
       return {
-        id: batch.id, code: batch.internalCode, name: batch.product.name, brand: batch.product.brand, category: batch.product.category?.name ?? null,
+        id: batch.id, productId: batch.productId, code: batch.internalCode, name: batch.product.name, brand: batch.product.brand, category: batch.product.category?.name ?? null,
         manufacturerBatchNumber: batch.manufacturerBatchNumber, missingBatchReason: batch.missingBatchReason,
         trackingMode: batch.trackingMode, unit: batch.unit, quantityQuality: batch.quantityQuality,
         quantityPerContainer: batch.quantityPerContainer?.toFixed() ?? null, receivedQuantity: batch.receivedQuantity.toFixed(),
