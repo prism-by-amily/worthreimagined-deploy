@@ -1,0 +1,116 @@
+/* Shared dropdown styling. Native controls retain validation and keyboard support. */
+:root {
+  --select-appearance: none;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2352665c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+select {
+  appearance: var(--select-appearance);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 46px;
+  padding: 11px 42px 11px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background-color: var(--background);
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  color: var(--foreground);
+  font: inherit;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color .18s, border-color .18s, box-shadow .18s;
+}
+
+select:enabled:hover:not([aria-invalid="true"]) {
+  border-color: #9bb8a9;
+  background-color: #f0f7f3;
+}
+
+select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ring) 10%, transparent);
+}
+
+select:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
+/* Supporting browsers also render the open menu with the app's design. */
+@supports (appearance: base-select) {
+  :root { --select-appearance: base-select; }
+
+  select::picker-icon { display: none; }
+
+  select::picker(select) {
+    appearance: base-select;
+    min-inline-size: anchor-size(self-inline);
+    max-inline-size: min(480px, calc(100vw - 24px));
+    max-block-size: min(320px, 50dvh);
+    margin-block: 6px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--primary-foreground);
+    color: var(--foreground);
+    box-shadow: 0 12px 36px color-mix(in srgb, var(--primary) 14%, transparent), 0 2px 6px color-mix(in srgb, var(--primary) 5%, transparent);
+    font: 400 14px/1.5 var(--font-manrope), Arial, Helvetica, sans-serif;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #bbd1c5 transparent;
+  }
+
+  select option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  select option + option { margin-top: 3px; }
+
+  select option:enabled:hover,
+  select option:enabled:focus-visible {
+    outline: none;
+    background: var(--muted);
+    color: var(--primary);
+  }
+
+  select option:checked {
+    background: #ecfdf5;
+    color: #065f46;
+    font-weight: 600;
+  }
+
+  select option:checked:hover,
+  select option:checked:focus-visible { background: #d1fae5; }
+
+  select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: #059669;
+  }
+
+  select option:disabled {
+    color: var(--muted-foreground);
+    opacity: .55;
+    cursor: not-allowed;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  select { transition: none; }
+}

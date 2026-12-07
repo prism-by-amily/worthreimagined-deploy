@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { Pool } from "@neondatabase/serverless";
+import { labelAppUrl, containerHref } from "../src/lib/inventory/container-labels";
+import { decodeQrSvg } from "../tests/inventory/qr-decode";
 
 assert.equal(process.env.WORTH_INVENTORY_TEST_ALLOW_WRITES,"1","Explicitly allow temporary development fixtures");
 assert.equal(process.env.WORTH_INVENTORY_TEST_BRANCH,"br-weathered-tree-bj1nbvt4","Tests require the isolated inventory branch");
@@ -14,15 +16,16 @@ const runId=randomUUID(); const users:string[]=[];
 
 function client(){
   const jar=new Map<string,string>();
-  return {async request(path:string,method="GET",body?:unknown,key?:string,origin=base){
-    const response=await fetch(base+path,{method,redirect:"manual",headers:{Origin:origin,Cookie:[...jar].map(([k,v])=>`${k}=${v}`).join("; "),...(body===undefined?{}:{"Content-Type":"application/json"}),...(key?{"Idempotency-Key":key}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+  return {async request(path:string,method="GET",body?:unknown,key?:string,origin=base,withoutLocation=false){
+    const response=await fetch(base+path,{method,redirect:"manual",headers:{Origin:origin,Cookie:[...jar].filter(([key])=>!withoutLocation||key!=="worth_location").map(([k,v])=>`${k}=${v}`).join("; "),...(body===undefined?{}:{"Content-Type":"application/json"}),...(key?{"Idempotency-Key":key}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
     for(const header of response.headers.getSetCookie()){const pair=header.split(";",1)[0];const i=pair.indexOf("=");if(i>0)jar.set(pair.slice(0,i),pair.slice(i+1));}
     const raw=await response.text();let data;try{data=JSON.parse(raw);}catch{data=null;}
-    return {status:response.status,data,raw};
+    return {status:response.status,data,raw,headers:response.headers};
   }};
 }
 type Client=ReturnType<typeof client>;
 async function ok(agent:Client,path:string,method="GET",body?:unknown,key?:string){const r=await agent.request(path,method,body,key);assert(r.status>=200&&r.status<300,`${method} ${path}: ${r.status} ${r.data?.error??""}`);return r.data;}
+function notFoundPage(page:{status:number;raw:string}){assert(page.status===404||page.status===200&&page.raw.includes("NEXT_HTTP_ERROR_FALLBACK;404"));assert(!page.raw.includes("Orange juice A"));}
 const product=(name:string)=>({name,brand:"Development fixture",categoryName:null,categoryId:null,barcode:null,packagingType:"Bottle",trackingMode:"PACKAGED",quantityPerContainer:"1",unit:"L",storageType:"AMBIENT",storageInstructions:null,temperatureCheckRequired:false,minimumDeliveryTemperature:null,maximumDeliveryTemperature:null,manufacturerOpeningInstructions:null,openingLifeHours:null,openingRuleVerification:"UNKNOWN",safetyEvidence:null,allergens:null,allergenVerification:"UNKNOWN",minimumStockLevel:null});
 const date=(days:number)=>new Date(Date.now()+days*86400000).toISOString().slice(0,10);
 
@@ -112,6 +115,68 @@ async function main(){
   await ok(member,"/api/active-location","PUT",{locationId:a.locationId});
   await ok(member,"/api/stock-registrations","POST",receipt(),randomUUID());
   const secondLocation=await ok(owner,"/api/restaurant-locations","POST",{organisationId:a.organisationId,name:"Unassigned restaurant"});
+  // Twenty physical cartons produce twenty stable labels, even when the
+  // catalogue name changes after the immutable batch snapshot was captured.
+  const cartons=await register(receipt([batch({receivedContainerCount:20,acceptedContainerCount:20})]));
+  const cartonRows=(await pool.query('SELECT id,serial,state,opened_at,after_opening_deadline_at,remaining_quantity::text FROM inventory_containers WHERE batch_id=$1 ORDER BY serial',[cartons.batchIds[0]])).rows;
+  const carton=cartonRows[0],scanPath=containerHref(carton.id),labelsPath=`/inventory/batches/${cartons.batchIds[0]}/labels`;
+  assert.equal(cartonRows.length,20);
+  const detail=await ok(owner,`/api/inventory/containers/${carton.id}`);
+  assert.equal(detail.serial,carton.serial);assert.equal(detail.batchCode,cartons.batchCodes[0]);assert.equal(detail.productName,"Orange juice A");assert.equal(detail.state,"SEALED");
+  const scanPage=await owner.request(scanPath);assert.equal(scanPage.status,200);assert(scanPage.raw.includes(carton.serial));assert(scanPage.raw.includes("Use by:"));assert(scanPage.raw.includes("Restaurant A"));
+  const anonScan=await client().request(scanPath),signInTarget=`/auth/sign-in?next=${encodeURIComponent(scanPath)}`;
+  assert(anonScan.status===307 ? anonScan.headers.get("location")===signInTarget : anonScan.status===200&&anonScan.raw.includes(signInTarget));assert(!anonScan.raw.includes("Orange juice A"));
+  const signInPage=await client().request(`/auth/sign-in?next=${encodeURIComponent(scanPath)}`);assert.equal(signInPage.status,200);assert(signInPage.raw.includes("next="));
+  assert.equal((await client().request(`/api/inventory/containers/${carton.id}`)).status,401);
+  assert.equal((await outsider.request(`/api/inventory/containers/${carton.id}`)).status,404);
+  notFoundPage(await outsider.request(scanPath));
+  notFoundPage(await outsider.request(labelsPath));
+  assert.equal((await member.request(`/api/inventory/containers/${carton.id}`)).status,200);
+  // The owner can scan another authorised restaurant without changing their
+  // active restaurant; a forged/irrelevant active selection cannot grant access.
+  await ok(owner,"/api/active-location","PUT",{locationId:secondLocation.location.id});
+  assert.equal((await owner.request(scanPath)).status,200);
+  notFoundPage(await owner.request(labelsPath));
+  await ok(owner,"/api/active-location","PUT",{locationId:a.locationId});
+  const labelConfig=labelAppUrl(process.env.WORTH_APP_URL);
+  async function checkLabels(path:string,rows:typeof cartonRows){
+    const page=await owner.request(path);assert.equal(page.status,200);
+    const symbols=[...page.raw.matchAll(/<svg\b[^>]*aria-label="QR for [^"]+"[\s\S]*?<\/svg>/g)].map(match=>match[0]);
+    if(labelConfig.url){
+      assert.equal(symbols.length,rows.length);
+      const decoded=symbols.map(decodeQrSvg);
+      assert.equal(new Set(decoded).size,rows.length);
+      assert.deepEqual(decoded,rows.map(row=>labelConfig.url+containerHref(row.id)));
+      for(const row of rows)assert(page.raw.includes(row.serial));
+      assert(page.raw.includes("Print labels"));assert(!decoded.some(url=>url?.includes("localhost")));
+    }else{assert.equal(symbols.length,0);assert(page.raw.includes("Configure the label URL"));assert(!page.raw.includes('>Print labels<'));}
+    return symbols;
+  }
+  const symbols=await checkLabels(labelsPath,cartonRows);
+  assert.deepEqual(await checkLabels(labelsPath,cartonRows),symbols);
+  const changedName=`Renamed catalogue ${runId}`;
+  await pool.query('UPDATE products SET name=$1 WHERE id=$2',[changedName,a.productId]);
+  assert.equal((await ok(owner,`/api/inventory/containers/${carton.id}`)).productName,"Orange juice A");
+  const snapshotLabels=await owner.request(labelsPath);assert(snapshotLabels.raw.includes("Orange juice A"));assert(!snapshotLabels.raw.includes(changedName));
+  await pool.query('UPDATE products SET name=$1 WHERE id=$2',["Orange juice A",a.productId]);
+  // Exercise more than the existing batch API's 100-container page size.
+  const large=await register(receipt([batch({receivedContainerCount:101,acceptedContainerCount:101})]));
+  const largeRows=(await pool.query('SELECT id,serial FROM inventory_containers WHERE batch_id=$1 ORDER BY serial',[large.batchIds[0]])).rows;
+  await checkLabels(`/inventory/batches/${large.batchIds[0]}/labels`,largeRows);
+  const heldLabels=await owner.request(`/inventory/batches/${held.batchIds[0]}/labels`);assert.equal(heldLabels.status,200);if(labelConfig.url)assert(heldLabels.raw.includes("Quarantined"));
+  const bulkLabels=await owner.request(`/inventory/batches/${bulk.batchIds[0]}/labels`);assert.equal(bulkLabels.status,200);assert(bulkLabels.raw.includes("Bulk stock has no individual containers"));
+  const rejectedLabels=await owner.request(`/inventory/batches/${rejected.batchIds[0]}/labels`);assert.equal(rejectedLabels.status,200);assert(rejectedLabels.raw.includes("no retained containers"));
+  assert.deepEqual((await pool.query('SELECT id,serial,state,opened_at,after_opening_deadline_at,remaining_quantity::text FROM inventory_containers WHERE batch_id=$1 ORDER BY serial',[cartons.batchIds[0]])).rows,cartonRows);
+  // A member of the organisation without the location assignment cannot scan.
+  await pool.query('DELETE FROM location_memberships WHERE restaurant_location_id=$1 AND user_id=$2',[a.locationId,accounts[2]]);
+  assert.equal((await member.request(`/api/inventory/containers/${carton.id}`)).status,404);notFoundPage(await member.request(scanPath));
+  await ok(owner,`/api/restaurant-locations/${a.locationId}/members`,"PUT",{userId:accounts[2],canRegisterStock:true});
+  // A fresh authenticated phone has no active-location cookie.
+  const freshPhone=await owner.request(scanPath,"GET",undefined,undefined,base,true);assert.equal(freshPhone.status,200);assert(freshPhone.raw.includes(carton.serial));
+  await pool.query('UPDATE restaurant_locations SET archived_at=now() WHERE id=$1',[a.locationId]);
+  assert.equal((await owner.request(`/api/inventory/containers/${carton.id}`)).status,404);notFoundPage(await owner.request(scanPath));
+  await pool.query('UPDATE restaurant_locations SET archived_at=NULL WHERE id=$1',[a.locationId]);
+  console.log(`PASS container QR labels: ${labelConfig.url ? "20 and 101 decoded QRs, stable reprints" : "unconfigured origin blocks printing"}, snapshot names, dates, no stock mutation, tenant/location isolation, revoked assignments and archived locations`);
   assert.equal((await member.request("/api/active-location","PUT",{locationId:secondLocation.location.id})).status,404);
   assert.equal((await member.request(`/api/restaurant-locations/${a.locationId}/members`,"PUT",{userId:accounts[2],canRegisterStock:true})).status,403);
   await ok(owner,`/api/restaurant-locations/${a.locationId}/members`,"PUT",{userId:accounts[2],canRegisterStock:false});
@@ -123,6 +188,29 @@ async function main(){
   const overview=await ok(owner,"/api/inventory/overview");assert.equal(overview.summary.inventoryValue.value.complete,false);assert(overview.summary.inventoryValue.value.unknownCostBatchCount>0);assert(overview.summary.urgentExpiries.value<=overview.summary.expiringSoon.value);assert.equal(overview.summary.stockAtRisk.state,"unavailable");assert.equal(overview.summary.predictedSurplus.state,"unavailable");
   const dashboard=await owner.request("/dashboard");assert.equal(dashboard.status,200);assert(dashboard.raw.includes("Known costs only"));assert(!dashboard.raw.includes("fixture-organisation"));
   console.log("PASS real dashboard aggregates, unknown cost coverage and predictions unavailable");
+
+  const snapshotBefore=(await pool.query('SELECT product_snapshot FROM inventory_batches WHERE id=$1',[first.batchIds[0]])).rows[0].product_snapshot;
+  const rule={manufacturerOpeningInstructions:"Use within three days after opening and refrigerate",openingLifeHours:"72",openingRuleVerification:"VERIFIED",afterOpeningStorageType:"CHILLED",afterOpeningStorageInstructions:"Keep refrigerated with the lid closed",openingRuleEvidence:"Integration fixture manufacturer label"};
+  const savedRule=await ok(owner,`/api/products/${a.productId}/opening-rule`,"PATCH",rule);
+  assert.equal(savedRule.rule.openingLifeHours,"72");assert.equal(savedRule.rule.afterOpeningStorageType,"CHILLED");assert(savedRule.verifiedAt);
+  const fetchedRule=await ok(owner,`/api/products/${a.productId}/opening-rule`);assert.deepEqual(fetchedRule.rule,savedRule.rule);
+  const verification=(await pool.query('SELECT opening_rule_verified_by,safety_evidence,storage_type FROM products WHERE id=$1',[a.productId])).rows[0];assert.equal(verification.opening_rule_verified_by,accounts[0]);assert.equal(verification.safety_evidence,null);assert.equal(verification.storage_type,"AMBIENT");
+  assert.deepEqual((await pool.query('SELECT product_snapshot FROM inventory_batches WHERE id=$1',[first.batchIds[0]])).rows[0].product_snapshot,snapshotBefore);
+  assert.equal((await member.request(`/api/products/${a.productId}/opening-rule`,"PATCH",rule)).status,403);
+  assert.equal((await outsider.request(`/api/products/${a.productId}/opening-rule`)).status,404);
+  assert.equal((await outsider.request(`/api/products/${a.productId}/opening-rule`,"PATCH",rule)).status,404);
+  assert.equal((await client().request(`/api/products/${a.productId}/opening-rule`)).status,401);
+  assert.equal((await owner.request(`/api/products/${a.productId}/opening-rule`,"PATCH",{...rule,openingRuleVerifiedBy:"forged"})).status,400);
+  const missingRule=await owner.request(`/api/products/${a.productId}/opening-rule`,"PATCH",{...rule,afterOpeningStorageType:null});assert.equal(missingRule.status,422);assert(missingRule.data.fields.afterOpeningStorageType);
+  await assert.rejects(pool.query('UPDATE products SET opening_rule_evidence=NULL WHERE id=$1',[a.productId]),/product_verified_opening_rule/);
+  const rulePage=await owner.request(`/inventory/products/${a.productId}/opening-rule`);assert.equal(rulePage.status,200);assert(rulePage.raw.includes("Save opening rule"));
+  const newReceipt=await register();
+  const futureBatch=(await pool.query('SELECT product_snapshot,verification_flags FROM inventory_batches WHERE id=$1',[newReceipt.batchIds[0]])).rows[0];assert.equal(futureBatch.product_snapshot.afterOpeningStorageType,"CHILLED");assert.equal(futureBatch.product_snapshot.openingLifeHours,"72");assert(!futureBatch.verification_flags.includes("OPENING_RULE_UNVERIFIED"));
+  const containersAfterRule=await pool.query('SELECT state,opened_at,after_opening_deadline_at FROM inventory_containers WHERE batch_id=$1',[newReceipt.batchIds[0]]);assert(containersAfterRule.rows.every(row=>row.state==="SEALED"&&row.opened_at===null&&row.after_opening_deadline_at===null));
+  await ok(owner,`/api/products/${a.productId}/opening-rule`,"PATCH",{...rule,openingRuleVerification:"UNVERIFIED"});
+  assert.equal((await ok(owner,`/api/products/${a.productId}/opening-rule`)).verifiedAt,null);
+  console.log("PASS product opening rules: save/read, separate storage/evidence, server verification identity, permissions, database constraints and immutable batch snapshots");
+
 }
 
 try {await main();} finally {

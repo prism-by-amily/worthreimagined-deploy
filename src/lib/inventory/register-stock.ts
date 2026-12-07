@@ -7,6 +7,7 @@ import { locationContext, type InventoryContext } from "./context";
 import { batchCosts } from "./costs";
 import { printedDeadline } from "./deadlines";
 import { InventoryError } from "./errors";
+import { openingRuleComplete } from "./opening-rules";
 import { batchQuantities, Decimal } from "./quantities";
 import type { BatchInput, RegistrationInput, RegistrationResult } from "./types";
 
@@ -26,7 +27,7 @@ function retryable(error: unknown): boolean {
 function verification(product: Product, input: BatchInput, deadline: Date | null, context: InventoryContext, now: Date) {
   const flags: string[] = [];
   if (!input.manufacturerBatchNumber) flags.push("MANUFACTURER_BATCH_UNAVAILABLE");
-  if (!product.manufacturerOpeningInstructions || product.openingRuleVerification !== "VERIFIED" || !product.openingLifeHours) flags.push("OPENING_RULE_UNVERIFIED");
+  if (!openingRuleComplete({ ...product, openingLifeHours: product.openingLifeHours?.toFixed() ?? null })) flags.push("OPENING_RULE_UNVERIFIED");
   if (product.allergenVerification !== "VERIFIED") flags.push("ALLERGENS_UNVERIFIED");
   if (!input.printedExpiryDate && input.dateType !== "NOT_APPLICABLE") flags.push("PRINTED_DATE_UNVERIFIED");
   const q = batchQuantities(input);

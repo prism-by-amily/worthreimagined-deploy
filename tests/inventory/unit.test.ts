@@ -3,16 +3,59 @@ import { describe, it } from "node:test";
 import { batchQuantities, canonical, unitInfo } from "@/lib/inventory/quantities";
 import { batchCosts } from "@/lib/inventory/costs";
 import { localReceivedAt, printedDeadline } from "@/lib/inventory/deadlines";
-import { parseProduct, parseRegistration } from "@/lib/inventory/validation";
+import { parseOpeningRule, parseProduct, parseRegistration } from "@/lib/inventory/validation";
 import type { BatchInput, ProductDraft, RegistrationInput } from "@/lib/inventory/types";
 import { inventoryHref, inventorySearch, recordedProduct, stockDate, stockMoney, stockQuantity } from "@/lib/inventory/listing";
+import { openingHours, openingDurationLabel, openingDurationUnit, openingRuleComplete } from "@/lib/inventory/opening-rules";
 import { expiryNotice, expiryWindowEnd } from "@/lib/inventory/expiry";
+import { containerHref, containerReturnTo, labelAppUrl, printedExpiryLabel } from "@/lib/inventory/container-labels";
+import { qrSymbol } from "@/lib/inventory/qr";
+import { decodeQrSvg } from "./qr-decode";
+import { sameRequestOrigin } from "@/lib/request-origin";
 
 const productId = "11111111-1111-4111-8111-111111111111";
 const locationId = "22222222-2222-4222-8222-222222222222";
 const supplierId = "33333333-3333-4333-8333-333333333333";
 const storageId = "44444444-4444-4444-8444-444444444444";
 const quarantineId = "55555555-5555-4555-8555-555555555555";
+
+describe("container labels", () => {
+  it("keeps CSRF checks bound to the actual host and scheme when listening on the LAN", () => {
+    const request = (origin: string, host = "192.168.0.173:3200", extra = {}) => new Request("http://0.0.0.0:3200/api/stock-registrations", { headers: { origin, host, ...extra } });
+    assert(sameRequestOrigin(request("http://192.168.0.173:3200")));
+    assert(sameRequestOrigin(request("http://localhost:3200", "localhost:3200")));
+    for (const origin of ["null", "", "https://192.168.0.173:3200", "http://untrusted.com", "http://192.168.0.173:3201", "http://192.168.0.173:3200/path"]) assert(!sameRequestOrigin(request(origin)));
+    assert(!sameRequestOrigin(request("https://untrusted.com", "192.168.0.173:3200", { "x-forwarded-host": "untrusted.com" })));
+    assert(!sameRequestOrigin(new Request("http://localhost:3200")));
+  });
+  it("requires an explicit phone-reachable origin and rejects local and malformed URLs", () => {
+    for (const value of [undefined, "", "http://localhost:3200", "http://localhost.:3200", "http://app.localhost", "http://127.0.0.2:3200", "http://2130706433", "http://0.0.0.0", "http://[::1]", "http://[::]", "https://example.com", "https://worth.invalid", "javascript:alert(1)", "ftp://worth.company", "https://user:pass@worth.company", "https://worth.company/path", "https://worth.company/?token=secret", "https://worth.company/#x"]) {
+      assert(labelAppUrl(value).error, String(value));
+    }
+    assert.equal(labelAppUrl(" https://worth.company/ ").url, "https://worth.company");
+    assert(labelAppUrl("http://192.168.1.50:3200").error);
+    assert.equal(labelAppUrl("https://192.168.1.50:3200").url, "https://192.168.1.50:3200");
+    assert.equal(labelAppUrl("https://worth.local:3200").url, "https://worth.local:3200");
+  });
+  it("preserves only exact container destinations through sign-in", () => {
+    const href = containerHref(productId);
+    assert.equal(containerReturnTo(href), href);
+    for (const value of [undefined, [href], "https://untrusted.com", "//untrusted.com", "/\\untrusted.com", "/inventory/containers/no-id", href + "?next=https://untrusted.com", href + "/../..", "/dashboard"]) assert.equal(containerReturnTo(value), null);
+  });
+  it("prints the calendar expiry with its date type and keeps missing dates explicit", () => {
+    assert.equal(printedExpiryLabel("USE_BY", "2026-12-10T00:00:00.000Z"), "Use by: 10 Dec 2026");
+    assert.equal(printedExpiryLabel("BEST_BEFORE", "2026-12-10"), "Best before: 10 Dec 2026");
+    assert.equal(printedExpiryLabel("UNKNOWN", null), "Printed expiry: not recorded");
+    assert.equal(printedExpiryLabel("USE_BY", null), "Printed expiry: not recorded");
+    assert.equal(printedExpiryLabel("NOT_APPLICABLE", null), "Printed expiry: not applicable");
+  });
+  it("produces a decodable, stable symbol for the exact authenticated container URL", () => {
+    const url = "https://worth.company" + containerHref(productId);
+    const qr = qrSymbol(url);
+    assert.equal(decodeQrSvg(`<svg viewBox="0 0 ${qr.size} ${qr.size}"><path d="${qr.path}"/></svg>`), url);
+    assert.deepEqual(qrSymbol(url), qr);
+  });
+});
 
 function bottleBatch(changes: Partial<BatchInput> = {}): BatchInput {
   return {
@@ -52,7 +95,7 @@ function product(changes: Partial<ProductDraft> = {}): ProductDraft {
     name: "Orange juice", brand: "Label brand", categoryId: null, categoryName: "Drinks", barcode: "0012345678901",
     packagingType: "Bottle", trackingMode: "PACKAGED", quantityPerContainer: "1", unit: "L", storageType: "AMBIENT",
     storageInstructions: null, temperatureCheckRequired: false, minimumDeliveryTemperature: null, maximumDeliveryTemperature: null,
-    manufacturerOpeningInstructions: null, openingLifeHours: null, openingRuleVerification: "UNKNOWN", safetyEvidence: null,
+    manufacturerOpeningInstructions: null, openingLifeHours: null, openingRuleVerification: "UNKNOWN", afterOpeningStorageType: null, afterOpeningStorageInstructions: null, openingRuleEvidence: null, safetyEvidence: null,
     allergens: null, allergenVerification: "UNKNOWN", minimumStockLevel: null, ...changes,
   };
 }
@@ -181,9 +224,9 @@ describe("catalogue safety information", () => {
     assert.equal(parsed.barcode, "0012345678901");
   });
 
-  it("requires instructions, duration and evidence for verified opening rules", () => {
-    assert.throws(() => parseProduct(product({ openingRuleVerification: "VERIFIED" })), /instructions, duration and evidence/);
-    const parsed = parseProduct(product({ manufacturerOpeningInstructions: "Use within 48 hours of opening", openingLifeHours: "48", openingRuleVerification: "VERIFIED", safetyEvidence: "Manufacturer label checked" }));
+  it("requires instructions, duration, storage and evidence for verified opening rules", () => {
+    assert.throws(() => parseProduct(product({ openingRuleVerification: "VERIFIED" })), /instructions, duration, storage and evidence/);
+    const parsed = parseProduct(product({ manufacturerOpeningInstructions: "Use within 48 hours of opening", openingLifeHours: "48", openingRuleVerification: "VERIFIED", afterOpeningStorageType: "CHILLED", openingRuleEvidence: "Manufacturer label checked" }));
     assert.equal(parsed.openingLifeHours, "48");
   });
 
@@ -316,5 +359,67 @@ describe("ten-day expiry reminders", () => {
     assert.equal(expiryWindowEnd(asOf, "Europe/London").toISOString(), "2026-12-15T00:00:00.000Z");
     assert.equal(expiryWindowEnd("2026-03-20T12:00:00Z", "Europe/London").toISOString(), "2026-03-30T23:00:00.000Z");
     assert.equal(expiryWindowEnd("2026-10-20T12:00:00Z", "Europe/London").toISOString(), "2026-10-31T00:00:00.000Z");
+  });
+});
+
+describe("product opening rules", () => {
+  const complete = () => ({ manufacturerOpeningInstructions: "Use within three days after opening; keep refrigerated", openingLifeHours: "72", openingRuleVerification: "VERIFIED" as const, afterOpeningStorageType: "CHILLED" as const, afterOpeningStorageInstructions: "Refrigerate and keep the lid closed", openingRuleEvidence: "Manufacturer label reviewed" });
+
+  it("stores days as exact hours and keeps unknown durations unknown", () => {
+    assert.equal(openingHours("3", "DAYS"), "72");
+    assert.equal(openingHours("0.5", "DAYS"), "12");
+    assert.equal(openingHours("36", "HOURS"), "36");
+    assert.equal(openingHours("", "DAYS"), null);
+    assert.equal(openingDurationLabel("72"), "3 days");
+    assert.equal(openingDurationLabel("24"), "1 day");
+    assert.equal(openingDurationLabel("1"), "1 hour");
+    assert.equal(openingDurationLabel(null), "Unknown");
+    assert.equal(openingDurationUnit("36"), "HOURS");
+  });
+
+  it("requires all verified rule fields, with errors identifying each omission", () => {
+    const rule = parseOpeningRule(complete());
+    assert.equal(rule.afterOpeningStorageType, "CHILLED");
+    assert(openingRuleComplete(rule));
+    for (const field of ["manufacturerOpeningInstructions", "openingLifeHours", "afterOpeningStorageType", "openingRuleEvidence"] as const) {
+      assert.throws(() => parseOpeningRule({ ...complete(), [field]: null }), (cause: unknown) => typeof cause === "object" && cause !== null && "fields" in cause && Boolean((cause.fields as Record<string, string>)[field]));
+    }
+  });
+
+  it("accepts incomplete recorded rules without treating them as verified", () => {
+    const unknown = parseOpeningRule({});
+    assert.equal(unknown.openingLifeHours, null);
+    assert.equal(unknown.afterOpeningStorageType, null);
+    assert.equal(unknown.openingRuleEvidence, null);
+    assert(!openingRuleComplete(unknown));
+    const recorded = parseOpeningRule({ ...complete(), openingRuleVerification: "UNVERIFIED", afterOpeningStorageType: null });
+    assert.equal(recorded.openingLifeHours, "72");
+    assert(!openingRuleComplete(recorded));
+  });
+
+  it("rejects zero, negative, excessive and over-precise opening durations", () => {
+    for (const openingLifeHours of ["0", "-1", "NaN", "Infinity", "1000000000", "0.0001"]) assert.throws(() => parseOpeningRule({ ...complete(), openingLifeHours }));
+    assert.throws(() => parseOpeningRule({ ...complete(), afterOpeningStorageType: "UNKNOWN" }));
+  });
+
+  it("keeps storage after opening separate from sealed-stock storage", () => {
+    const parsed = parseProduct(product({ ...complete(), storageType: "AMBIENT" }));
+    assert.equal(parsed.storageType, "AMBIENT");
+    assert.equal(parsed.afterOpeningStorageType, "CHILLED");
+    assert.equal(parsed.safetyEvidence, null);
+    assert.equal(parsed.openingRuleEvidence, "Manufacturer label reviewed");
+  });
+
+  it("rejects client-supplied verification identities, dates and unrelated product edits", () => {
+    for (const field of ["openingRuleVerifiedBy", "openingRuleVerifiedAt", "organisationId", "name", "safetyEvidence"]) assert.throws(() => parseOpeningRule({ ...complete(), [field]: "forged" }), /Unexpected/);
+  });
+
+  it("preserves the new rule fields when reading a batch product snapshot", () => {
+    const snapshot = recordedProduct({ ...complete(), afterOpeningStorageInstructions: "Keep chilled", openingRuleVerifiedBy: "private-staff-id" });
+    assert.equal(snapshot.afterOpeningStorageType, "CHILLED");
+    assert.equal(snapshot.afterOpeningStorageInstructions, "Keep chilled");
+    assert.equal(snapshot.openingRuleEvidence, complete().openingRuleEvidence);
+    assert(!("openingRuleVerifiedBy" in snapshot));
+    assert.equal(recordedProduct({ openingLifeHours: "72" }).afterOpeningStorageType, undefined);
   });
 });

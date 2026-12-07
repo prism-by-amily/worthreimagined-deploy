@@ -1,7 +1,7 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { InventoryError } from "./errors";
 import { batchQuantities, Decimal } from "./quantities";
-import type { BatchInput, ProductDraft, ReferenceOrDraft, RegistrationInput, SupplierDraft } from "./types";
+import type { BatchInput, OpeningRuleInput, ProductDraft, ReferenceOrDraft, RegistrationInput, SupplierDraft } from "./types";
 
 export type InputObject = Record<string, unknown>;
 export function object(input: unknown, keys: readonly string[]): InputObject {
@@ -29,20 +29,40 @@ function count(input: unknown, name: string, required: boolean): number | null {
 function signedTemperature(input: unknown, name: string): string | null { const value = text(input, name, 10); if (!value) return null; if (!/^-?\d+(?:\.\d{1,2})?$/.test(value) || new Decimal(value).lt("-273.15") || new Decimal(value).gt("1000")) throw new InventoryError(422, `Check ${name}.`); return new Decimal(value).toFixed(); }
 function boolean(input: unknown, name: string): boolean { if (input === undefined) return false; if (typeof input !== "boolean") throw new InventoryError(422, `Check ${name}.`); return input; }
 
+export function parseOpeningRule(input: unknown): OpeningRuleInput {
+  const v = object(input, ["manufacturerOpeningInstructions", "openingLifeHours", "openingRuleVerification", "afterOpeningStorageType", "afterOpeningStorageInstructions", "openingRuleEvidence"]);
+  const rule: OpeningRuleInput = {
+    manufacturerOpeningInstructions: text(v.manufacturerOpeningInstructions, "opening instructions", 2000),
+    openingLifeHours: decimal(v.openingLifeHours, "after-opening hours", false, true, 3),
+    openingRuleVerification: choice(v.openingRuleVerification ?? "UNKNOWN", ["UNKNOWN", "UNVERIFIED", "VERIFIED"] as const, "opening-rule verification"),
+    afterOpeningStorageType: v.afterOpeningStorageType == null || v.afterOpeningStorageType === "" ? null : choice(v.afterOpeningStorageType, ["AMBIENT", "CHILLED", "FROZEN"] as const, "storage after opening"),
+    afterOpeningStorageInstructions: text(v.afterOpeningStorageInstructions, "storage instructions after opening", 2000),
+    openingRuleEvidence: text(v.openingRuleEvidence, "opening-rule evidence", 1000),
+  };
+  if (rule.openingLifeHours && new Decimal(rule.openingLifeHours).gte("1000000000")) throw new InventoryError(422, "After-opening duration exceeds the supported range.");
+  if (rule.openingRuleVerification === "VERIFIED") {
+    const fields: Record<string, string> = {};
+    if (!rule.manufacturerOpeningInstructions) fields.manufacturerOpeningInstructions = "Enter the manufacturer's opening instructions.";
+    if (!rule.openingLifeHours) fields.openingLifeHours = "Enter the exact duration after opening.";
+    if (!rule.afterOpeningStorageType) fields.afterOpeningStorageType = "Choose storage after opening.";
+    if (!rule.openingRuleEvidence) fields.openingRuleEvidence = "Record the label or manufacturer evidence.";
+    if (Object.keys(fields).length) throw new InventoryError(422, "Verified opening rules require instructions, duration, storage and evidence.", fields);
+  }
+  return rule;
+}
+
 export function parseProduct(input: unknown): ProductDraft {
-  const v = object(input, ["name","brand","categoryId","categoryName","barcode","packagingType","trackingMode","quantityPerContainer","unit","storageType","storageInstructions","temperatureCheckRequired","minimumDeliveryTemperature","maximumDeliveryTemperature","manufacturerOpeningInstructions","openingLifeHours","openingRuleVerification","safetyEvidence","allergens","allergenVerification","minimumStockLevel"]);
+  const v = object(input, ["name","brand","categoryId","categoryName","barcode","packagingType","trackingMode","quantityPerContainer","unit","storageType","storageInstructions","temperatureCheckRequired","minimumDeliveryTemperature","maximumDeliveryTemperature","manufacturerOpeningInstructions","openingLifeHours","openingRuleVerification","afterOpeningStorageType","afterOpeningStorageInstructions","openingRuleEvidence","safetyEvidence","allergens","allergenVerification","minimumStockLevel"]);
   const trackingMode = choice(v.trackingMode, ["PACKAGED","BULK"] as const, "tracking mode");
-  const openingRuleVerification = choice(v.openingRuleVerification ?? "UNKNOWN", ["UNKNOWN","UNVERIFIED","VERIFIED"] as const, "opening-rule verification");
+  const opening = parseOpeningRule(Object.fromEntries(["manufacturerOpeningInstructions", "openingLifeHours", "openingRuleVerification", "afterOpeningStorageType", "afterOpeningStorageInstructions", "openingRuleEvidence"].map((key) => [key, v[key]])));
   const allergenVerification = choice(v.allergenVerification ?? "UNKNOWN", ["UNKNOWN","UNVERIFIED","VERIFIED"] as const, "allergen verification");
   const allergens = v.allergens === null || v.allergens === undefined ? null : Array.isArray(v.allergens) && v.allergens.length <= 30 ? v.allergens.map((a) => text(a, "allergen", 80, true)!) : (() => { throw new InventoryError(422, "Check allergen information."); })();
   if (allergenVerification === "VERIFIED" && allergens === null) throw new InventoryError(422, "Record allergen information before marking it verified.");
-  const p: ProductDraft = { name: text(v.name,"product name",150,true)!, brand: text(v.brand,"brand",100), categoryId: v.categoryId ? uuid(v.categoryId,"category") : null, categoryName: text(v.categoryName,"category name",100), barcode: text(v.barcode,"barcode",64), packagingType: text(v.packagingType,"packaging type",80), trackingMode, quantityPerContainer: decimal(v.quantityPerContainer,"quantity per container",trackingMode === "PACKAGED",true), unit: choice(v.unit,["G","KG","ML","L","EACH"] as const,"measurement unit"), storageType: choice(v.storageType,["AMBIENT","CHILLED","FROZEN"] as const,"storage type"), storageInstructions: text(v.storageInstructions,"storage instructions",2000), temperatureCheckRequired: boolean(v.temperatureCheckRequired,"temperature check"), minimumDeliveryTemperature: signedTemperature(v.minimumDeliveryTemperature,"minimum temperature"), maximumDeliveryTemperature: signedTemperature(v.maximumDeliveryTemperature,"maximum temperature"), manufacturerOpeningInstructions: text(v.manufacturerOpeningInstructions,"opening instructions",2000), openingLifeHours: decimal(v.openingLifeHours,"after-opening hours",false,true,3), openingRuleVerification, safetyEvidence: text(v.safetyEvidence,"safety evidence",1000), allergens, allergenVerification, minimumStockLevel: decimal(v.minimumStockLevel,"minimum stock level") };
+  const p: ProductDraft = { name: text(v.name,"product name",150,true)!, brand: text(v.brand,"brand",100), categoryId: v.categoryId ? uuid(v.categoryId,"category") : null, categoryName: text(v.categoryName,"category name",100), barcode: text(v.barcode,"barcode",64), packagingType: text(v.packagingType,"packaging type",80), trackingMode, quantityPerContainer: decimal(v.quantityPerContainer,"quantity per container",trackingMode === "PACKAGED",true), unit: choice(v.unit,["G","KG","ML","L","EACH"] as const,"measurement unit"), storageType: choice(v.storageType,["AMBIENT","CHILLED","FROZEN"] as const,"storage type"), storageInstructions: text(v.storageInstructions,"storage instructions",2000), temperatureCheckRequired: boolean(v.temperatureCheckRequired,"temperature check"), minimumDeliveryTemperature: signedTemperature(v.minimumDeliveryTemperature,"minimum temperature"), maximumDeliveryTemperature: signedTemperature(v.maximumDeliveryTemperature,"maximum temperature"), ...opening, safetyEvidence: text(v.safetyEvidence,"safety evidence",1000), allergens, allergenVerification, minimumStockLevel: decimal(v.minimumStockLevel,"minimum stock level") };
   if (p.categoryId && p.categoryName) throw new InventoryError(422,"Select a category or enter a new one.");
   if (allergenVerification === "VERIFIED" && !p.safetyEvidence) throw new InventoryError(422,"Verified allergen information requires label/manufacturer evidence.");
   if (trackingMode === "BULK" && p.quantityPerContainer !== null) throw new InventoryError(422,"Bulk products must not specify container capacity.");
-  if (p.openingLifeHours && new Decimal(p.openingLifeHours).gte("1000000000")) throw new InventoryError(422,"After-opening duration exceeds the supported range.");
   if (p.unit === "EACH" && ((p.quantityPerContainer && !new Decimal(p.quantityPerContainer).isInteger()) || (p.minimumStockLevel && !new Decimal(p.minimumStockLevel).isInteger()))) throw new InventoryError(422,"Individual pieces must use whole quantities.");
-  if (openingRuleVerification === "VERIFIED" && (!p.openingLifeHours || !p.manufacturerOpeningInstructions || !p.safetyEvidence)) throw new InventoryError(422,"Verified opening rules require instructions, duration and evidence.");
   if (p.minimumDeliveryTemperature && p.maximumDeliveryTemperature && new Decimal(p.minimumDeliveryTemperature).gt(p.maximumDeliveryTemperature)) throw new InventoryError(422,"Minimum temperature cannot exceed maximum temperature.");
   return p;
 }

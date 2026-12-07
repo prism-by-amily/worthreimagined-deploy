@@ -9,6 +9,8 @@ export type ProductDraft = {
   storageInstructions: string | null; temperatureCheckRequired: boolean;
   minimumDeliveryTemperature: string | null; maximumDeliveryTemperature: string | null;
   manufacturerOpeningInstructions: string | null; openingLifeHours: string | null;
+  afterOpeningStorageType: StorageType | null; afterOpeningStorageInstructions: string | null;
+  openingRuleEvidence: string | null;
   openingRuleVerification: Verification; safetyEvidence: string | null;
   allergens: string[] | null; allergenVerification: Verification; minimumStockLevel: string | null;
 };
@@ -35,5 +37,6 @@ export type RegistrationInput = {
 export type LocationOption = { id: string; name: string; organisationId: string; organisationName: string; timeZone: string; currency: string; canRegisterStock: boolean; canManage: boolean };
 export type InventoryBootstrap = { available: boolean; locations: LocationOption[]; selectedId: string; organisations: { id: string; name: string; role: string }[] };
 export type ProductOption = ProductDraft & { id: string };
+export type OpeningRuleInput = Pick<ProductDraft, "manufacturerOpeningInstructions" | "openingLifeHours" | "openingRuleVerification" | "afterOpeningStorageType" | "afterOpeningStorageInstructions" | "openingRuleEvidence">;
 export type StorageOption = { id: string; name: string; type: StorageType; quarantine: boolean };
 export type RegistrationResult = { receiptId: string; batchIds: string[]; batchCodes: string[]; containerCount: number; replayed: boolean };
