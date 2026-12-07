@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileSpreadsheet, Upload } from "lucide-react";
+import { Check, CloudUpload, Download, FileSpreadsheet, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CSV_MAX_BYTES, csvFields, detectCsvMapping, readStockCsv, type CsvDefaults, type CsvField, type CsvImportRequest, type CsvMapping, type CsvPreview, type CsvTable } from "@/lib/inventory/csv-import";
 import { localNow, localReceivedAt } from "@/lib/inventory/deadlines";
@@ -36,6 +36,8 @@ export function CsvStockImport({ location, onDirtyChange, onBusyChange, onViewIn
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [fileKey, setFileKey] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const submitted = useRef<CsvImportRequest | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const locked = status !== "idle";
@@ -55,7 +57,7 @@ export function CsvStockImport({ location, onDirtyChange, onBusyChange, onViewIn
     requestAnimationFrame(() => { errorRef.current?.scrollIntoView({ block: "center" }); errorRef.current?.focus({ preventScroll: true }); });
   }
   async function readFile(file?: File) {
-    if (!file) return;
+    if (!file || locked) return;
     changed(); setStatus("reading"); setCsv(""); setTable(null); setMapping({}); setFilename(file.name);
     try {
       if (!/\.csv$/i.test(file.name)) throw new Error("Choose a .csv file from your supplier.");
@@ -107,12 +109,26 @@ export function CsvStockImport({ location, onDirtyChange, onBusyChange, onViewIn
       <fieldset className={styles.fieldset} disabled={locked}>
         <section className={styles.section} aria-labelledby={`${id}-upload`}>
           <div className={styles.importHeading}><FileSpreadsheet size={25} aria-hidden="true" /><div><h3 id={`${id}-upload`}>Upload your supplier’s CSV</h3><p className={styles.hint}>We’ll extract the stock details for you to review, then add the delivery to Inventory.</p></div></div>
-          <label className={`${styles.field} ${styles.uploadBox}`}>Supplier CSV file
-            <input key={fileKey} type="file" accept=".csv,text/csv" onChange={(event) => void readFile(event.target.files?.[0])} />
-            <span className={styles.hint}>One delivery per file · Up to 20 stock rows · 100 KB · UTF-8</span>
+          <label className={styles.uploadBox} data-dragging={dragging} data-selected={Boolean(table)} data-disabled={locked}
+            onDragEnter={(event) => { event.preventDefault(); if (!locked && event.dataTransfer.types.includes("Files")) { dragDepth.current += 1; setDragging(true); } }}
+            onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = locked ? "none" : "copy"; }}
+            onDragLeave={(event) => { event.preventDefault(); dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); }}
+            onDrop={(event) => {
+              event.preventDefault(); dragDepth.current = 0; setDragging(false);
+              if (locked) return;
+              if (event.dataTransfer.files.length > 1) { showError(new Error("Choose one CSV file per delivery.")); return; }
+              void readFile(event.dataTransfer.files[0]);
+            }}>
+            <input key={fileKey} className={styles.uploadInput} type="file" accept=".csv,text/csv" aria-label="Supplier CSV file" aria-describedby={`${id}-file-help`} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void readFile(file); }} />
+            <span className={styles.uploadIcon} aria-hidden="true">{table ? <FileSpreadsheet size={30} strokeWidth={1.5} /> : <CloudUpload size={32} strokeWidth={1.5} />}{table && <span className={styles.uploadCheck}><Check size={12} strokeWidth={3} /></span>}</span>
+            <span className={styles.uploadCopy} role="status">
+              <span className={styles.uploadTitle}>{status === "reading" ? "Reading your CSV…" : dragging ? "Drop your CSV here" : table ? filename : "Drag & drop your CSV here"}</span>
+              <span className={styles.hint}>{table ? `${table.rows.length} stock ${table.rows.length === 1 ? "row" : "rows"} extracted · Ready to review` : "or choose a file from your device"}</span>
+            </span>
+            <span className={styles.uploadBrowse} aria-hidden="true">{table ? "Replace file" : "Browse files"}</span>
+            <span id={`${id}-file-help`} className={styles.uploadLimits}>CSV · Up to 100 KB · 20 stock rows · UTF-8</span>
           </label>
-          <p className={`${styles.hint} ${styles.tools}`}><a href="/stock-import-template.csv" download>Download the supplier template</a>. Comma, semicolon and tab-separated files are supported.</p>
-          {status === "reading" && <p role="status">Reading your CSV…</p>}
+          <div className={styles.uploadTemplate}><a href="/stock-import-template.csv" download><Download size={15} aria-hidden="true" />Download CSV template</a></div>
         </section>
         {table && <>
           <section className={styles.section} aria-labelledby={`${id}-columns`}>
