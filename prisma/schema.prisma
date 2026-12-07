@@ -319,7 +319,7 @@ model InventoryContainer {
   organisationId String @map("organisation_id") @db.Uuid
   restaurantLocationId String @map("restaurant_location_id") @db.Uuid
   batchId String @map("batch_id") @db.Uuid
-  storageLocationId String @map("storage_location_id") @db.Uuid
+  storageLocationId String? @map("storage_location_id") @db.Uuid
   unit MeasurementUnit
   initialQuantity Decimal @map("initial_quantity") @db.Decimal(20,6)
   remainingQuantity Decimal @map("remaining_quantity") @db.Decimal(20,6)
@@ -331,7 +331,7 @@ model InventoryContainer {
   afterOpeningDeadlineAt DateTime? @map("after_opening_deadline_at") @db.Timestamptz(3)
   effectiveDeadlineAt DateTime? @map("effective_deadline_at") @db.Timestamptz(3)
   batch InventoryBatch @relation(fields: [batchId, organisationId, restaurantLocationId, unit], references: [id, organisationId, restaurantLocationId, unit], onDelete: Restrict)
-  storage StorageLocation @relation(fields: [storageLocationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+  storage StorageLocation? @relation(fields: [storageLocationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
   movements StockMovement[]
 
   @@unique([id, batchId, organisationId, restaurantLocationId, unit])

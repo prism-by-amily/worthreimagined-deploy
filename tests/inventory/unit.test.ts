@@ -173,9 +173,10 @@ describe("registration validation", () => {
     assert.throws(() => parseRegistration(registration(bottleBatch({ acceptedContainerCount: 9 }))), /must equal/);
   });
 
-  it("requires a storage destination and a reason for each applicable disposition", () => {
-    assert.throws(() => parseRegistration(registration(bottleBatch({ storageLocationId: null }))), /storage/);
-    assert.throws(() => parseRegistration(registration(bulkBatch({ quarantineStorageLocationId: null }))), /quarantined stock/);
+  it("allows unassigned storage while requiring reasons for rejected or quarantined stock", () => {
+    assert.equal(parseRegistration(registration(bottleBatch({ storageLocationId: null }))).batches[0].storageLocationId, null);
+    assert.equal(parseRegistration(registration(bulkBatch({ storageLocationId: null, quarantineStorageLocationId: null }))).batches[0].quarantineStorageLocationId, null);
+    assert.throws(() => parseRegistration(registration(bottleBatch({ storageLocationId: "not-a-uuid" }))), /storage/);
     assert.throws(() => parseRegistration(registration(bulkBatch({ dispositionReason: null }))), /Explain/);
   });
 

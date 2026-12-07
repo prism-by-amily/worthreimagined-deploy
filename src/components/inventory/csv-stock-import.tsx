@@ -1,0 +1,167 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { FileSpreadsheet, Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { CSV_MAX_BYTES, csvFields, detectCsvMapping, readStockCsv, type CsvDefaults, type CsvField, type CsvImportRequest, type CsvMapping, type CsvPreview, type CsvTable } from "@/lib/inventory/csv-import";
+import { localNow, localReceivedAt } from "@/lib/inventory/deadlines";
+import { stockDate, stockMoney, stockQuantity } from "@/lib/inventory/listing";
+import type { LocationOption, RegistrationResult, StorageOption, Unit } from "@/lib/inventory/types";
+import { inventoryRequest, InventoryRequestError, messageFor } from "./client-api";
+import { StorageSetup } from "./location-setup";
+import { StockRegisteredToast } from "./stock-registered-toast";
+import styles from "./stock-form.module.css";
+
+const initialDefaults: CsvDefaults = { supplierName: "", receivedAt: "", storageLocationId: "", quarantineStorageLocationId: "", packagingCondition: "UNKNOWN", dateFormat: "ISO" };
+type ImportResponse = { preview: CsvPreview } | { result: RegistrationResult };
+
+export function CsvStockImport({ location, onDirtyChange, onBusyChange, onViewInventory }: {
+  location: LocationOption; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void; onViewInventory: () => void;
+}) {
+  const router = useRouter();
+  const id = useId();
+  const [csv, setCsv] = useState("");
+  const [filename, setFilename] = useState("");
+  const [table, setTable] = useState<CsvTable | null>(null);
+  const [mapping, setMapping] = useState<CsvMapping>({});
+  const [defaults, setDefaults] = useState<CsvDefaults>(initialDefaults);
+  const [storage, setStorage] = useState<StorageOption[]>([]);
+  const [storageError, setStorageError] = useState("");
+  const [preview, setPreview] = useState<CsvPreview | null>(null);
+  const [result, setResult] = useState<RegistrationResult | null>(null);
+  const [checked, setChecked] = useState(false);
+  const [status, setStatus] = useState<"idle" | "reading" | "previewing" | "importing" | "uncertain">("idle");
+  const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [fileKey, setFileKey] = useState(0);
+  const submitted = useRef<CsvImportRequest | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const locked = status !== "idle";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    inventoryRequest<{ items: StorageOption[] }>("/api/storage-locations", { signal: controller.signal })
+      .then((data) => setStorage(data.items)).catch((cause) => { if (!controller.signal.aborted) setStorageError(messageFor(cause)); });
+    return () => controller.abort();
+  }, [location.id]);
+  useEffect(() => { onBusyChange(locked); return () => onBusyChange(false); }, [locked, onBusyChange]);
+
+  function changed() { setPreview(null); setError(""); setChecked(false); onDirtyChange(true); }
+  function updateDefaults(changes: Partial<CsvDefaults>) { changed(); setDefaults((current) => ({ ...current, ...changes })); }
+  function showError(cause: unknown) {
+    setError(messageFor(cause)); setFieldErrors(cause instanceof InventoryRequestError ? cause.fields : {});
+    requestAnimationFrame(() => { errorRef.current?.scrollIntoView({ block: "center" }); errorRef.current?.focus({ preventScroll: true }); });
+  }
+  async function readFile(file?: File) {
+    if (!file) return;
+    changed(); setStatus("reading"); setCsv(""); setTable(null); setMapping({}); setFilename(file.name);
+    try {
+      if (!/\.csv$/i.test(file.name)) throw new Error("Choose a .csv file from your supplier.");
+      if (file.size > CSV_MAX_BYTES) throw new Error("Upload a CSV smaller than 100 KB.");
+      const contents = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+      const parsed = readStockCsv(contents);
+      setCsv(contents); setTable(parsed); setMapping(detectCsvMapping(parsed.headers));
+    } catch (cause) { showError(cause); }
+    finally { setStatus("idle"); }
+  }
+  async function run(action: "preview" | "import") {
+    if (status !== "idle" && status !== "uncertain") return;
+    setError(""); setFieldErrors({});
+    let request: CsvImportRequest;
+    try {
+      request = status === "uncertain" && submitted.current ? submitted.current : {
+        action, expectedLocationId: location.id, csv, mapping,
+        defaults: { ...defaults, receivedAt: defaults.receivedAt ? localReceivedAt(defaults.receivedAt, location.timeZone) : "" },
+        reviewToken: preview?.reviewToken, deliveryChecked: checked,
+      };
+      if (action === "import") submitted.current = request;
+      setStatus(action === "preview" ? "previewing" : "importing");
+      const data = await inventoryRequest<ImportResponse>("/api/stock-imports", { method: "POST", body: JSON.stringify(request) });
+      if ("result" in data) { setResult(data.result); onDirtyChange(false); router.refresh(); }
+      else { setPreview(data.preview); setChecked(false); }
+      setStatus("idle");
+    } catch (cause) {
+      showError(cause);
+      const uncertain = action === "import" && (!(cause instanceof InventoryRequestError) || cause.status >= 500);
+      setStatus(uncertain ? "uncertain" : "idle");
+      if (!uncertain && action === "import") { setPreview(null); setChecked(false); }
+    }
+  }
+  function reset() {
+    setCsv(""); setFilename(""); setTable(null); setMapping({}); setPreview(null); setResult(null);
+    setChecked(false); setStatus("idle"); setError(""); setFieldErrors({}); submitted.current = null;
+    setFileKey((value) => value + 1); onDirtyChange(false);
+  }
+
+  if (result) return <div className={styles.body}><StockRegisteredToast key={result.receiptId} />
+    <div className={styles.success} role="status"><h3>{result.replayed ? "This file was already imported" : "Stock imported"}</h3>
+      <p>{result.replayed ? "The original delivery is available in Inventory. No duplicate stock was added." : `${result.batchIds.length} batches from ${filename} are now in ${location.name}’s inventory.`}</p>
+      <p className={styles.hint}>Receipt {result.receiptId}</p>
+    </div><div className={`${styles.actions} ${styles.tools}`}><Button asChild><Link href="/inventory" onClick={onViewInventory}>View inventory</Link></Button><Button type="button" variant="outline" onClick={reset}>Upload another CSV</Button></div>
+  </div>;
+
+  return <div className={styles.form} aria-busy={locked}>
+    <div className={styles.body}>
+      <fieldset className={styles.fieldset} disabled={locked}>
+        <section className={styles.section} aria-labelledby={`${id}-upload`}>
+          <div className={styles.importHeading}><FileSpreadsheet size={25} aria-hidden="true" /><div><h3 id={`${id}-upload`}>Upload your supplier’s CSV</h3><p className={styles.hint}>We’ll extract the stock details for you to review, then add the delivery to Inventory.</p></div></div>
+          <label className={`${styles.field} ${styles.uploadBox}`}>Supplier CSV file
+            <input key={fileKey} type="file" accept=".csv,text/csv" onChange={(event) => void readFile(event.target.files?.[0])} />
+            <span className={styles.hint}>One delivery per file · Up to 20 stock rows · 100 KB · UTF-8</span>
+          </label>
+          <p className={`${styles.hint} ${styles.tools}`}><a href="/stock-import-template.csv" download>Download the supplier template</a>. Comma, semicolon and tab-separated files are supported.</p>
+          {status === "reading" && <p role="status">Reading your CSV…</p>}
+        </section>
+        {table && <>
+          <section className={styles.section} aria-labelledby={`${id}-columns`}>
+            <h3 id={`${id}-columns`}>{table.rows.length} stock {table.rows.length === 1 ? "row" : "rows"} extracted</h3>
+            <p className={styles.hint}>Column matches are automatic. Check them if your supplier uses different headings. An unmapped field uses catalogue information or the delivery details below.</p>
+            <details className={styles.mapping}><summary>Review column matches ({Object.values(mapping).filter(Boolean).length} matched)</summary><div className={`${styles.grid} ${styles.tools}`}>
+              {(Object.keys(csvFields) as CsvField[]).map((field) => <label key={field} className={styles.field}>{csvFields[field][0]}
+                <select value={mapping[field] ?? ""} onChange={(event) => { changed(); setMapping((current) => ({ ...current, [field]: event.target.value })); }}>
+                  <option value="">Not in this CSV</option>{table.headers.map((header) => <option key={header} value={header}>{header}</option>)}
+                </select></label>)}
+            </div></details>
+          </section>
+          <section className={styles.section} aria-labelledby={`${id}-delivery`}>
+            <h3 id={`${id}-delivery`}>Delivery details</h3><p className={styles.hint}>Used when the CSV doesn’t include these details. Storage assignment is optional. Any selected storage must belong to {location.name}.</p>
+            <div className={`${styles.grid} ${styles.tools}`}>
+              <label className={styles.field}>Supplier name<input value={defaults.supplierName} maxLength={150} placeholder="Use supplier from CSV" onChange={(event) => updateDefaults({ supplierName: event.target.value })} /></label>
+              <label className={styles.field}>Date format<select value={defaults.dateFormat} onChange={(event) => updateDefaults({ dateFormat: event.target.value as CsvDefaults["dateFormat"] })}><option value="ISO">YYYY-MM-DD</option><option value="DMY">DD/MM/YYYY</option></select></label>
+              <label className={styles.field}>Received date and time ({location.timeZone})<input type="datetime-local" value={defaults.receivedAt} onChange={(event) => updateDefaults({ receivedAt: event.target.value })} /></label>
+              <div className={styles.inline}><Button type="button" variant="outline" onClick={() => updateDefaults({ receivedAt: localNow(location.timeZone) })}>Use current time</Button></div>
+              <label className={styles.field}>Accepted-stock storage (optional)<select value={defaults.storageLocationId} onChange={(event) => updateDefaults({ storageLocationId: event.target.value })}><option value="">Use CSV storage if provided; otherwise leave unassigned</option>{storage.filter((s) => !s.quarantine).map((s) => <option key={s.id} value={s.id}>{s.name} · {s.type.toLowerCase()}</option>)}</select></label>
+              <label className={styles.field}>Quarantine storage (optional)<select value={defaults.quarantineStorageLocationId} onChange={(event) => updateDefaults({ quarantineStorageLocationId: event.target.value })}><option value="">Use CSV storage if provided; otherwise leave unassigned</option>{storage.filter((s) => s.quarantine).map((s) => <option key={s.id} value={s.id}>{s.name} · {s.type.toLowerCase()}</option>)}</select></label>
+              <label className={styles.field}>Packaging condition<select value={defaults.packagingCondition} onChange={(event) => updateDefaults({ packagingCondition: event.target.value as CsvDefaults["packagingCondition"] })}><option value="UNKNOWN">Needs checking / use CSV</option><option value="INTACT">Intact</option><option value="DAMAGED">Damaged</option><option value="OPENED">Opened / seal broken</option></select></label>
+            </div>
+            {storageError && <p className={`${styles.error} ${styles.tools}`} role="alert">{storageError}</p>}
+            {location.canManage && <StorageSetup disabled={locked} onCreated={(item) => { changed(); setStorage((current) => [...current, item]); setStorageError(""); }} />}
+          </section>
+        </>}
+      </fieldset>
+      {preview && <section className={styles.section} aria-labelledby={`${id}-preview`} aria-live="polite">
+        <h3 id={`${id}-preview`}>Import preview</h3>
+        {preview.errors.length > 0 && <div className={styles.error} role="alert"><p>Fix these details, then preview again. No stock has been added.</p><ul>{preview.errors.map((issue) => <li key={`${issue.row}-${issue.message}`}>{issue.row ? `Row ${issue.row}: ` : ""}{issue.message}</li>)}</ul></div>}
+        {preview.items.length > 0 && <div className={styles.importTable}><table><caption>{preview.items.length} valid stock rows in {filename}</caption><thead><tr><th>Product / batch</th><th>Received / decision</th><th>Printed date</th><th>Delivery cost</th></tr></thead><tbody>{preview.items.map((item) => <tr key={item.row}>
+          <td><strong>{item.product}</strong><small>Row {item.row} · {item.batchNumber || "Batch number unavailable"}</small><small>{item.supplier} · {item.match}</small></td>
+          <td>{stockQuantity(item.quantity, item.unit as Unit)}<small>{stockQuantity(item.accepted, item.unit as Unit)} accepted</small>{item.rejected !== "0" && <small>{stockQuantity(item.rejected, item.unit as Unit)} rejected</small>}{item.quarantined !== "0" && <small>{stockQuantity(item.quarantined, item.unit as Unit)} quarantined</small>}<small>{item.storage || (Number(item.accepted) > 0 || Number(item.quarantined) > 0 ? "Storage not assigned" : "No retained stock")}</small></td>
+          <td>{stockDate(item.date, location.timeZone)}<small>{item.dateType.toLowerCase().replaceAll("_", " ")}</small></td><td>{stockMoney(item.totalCost, item.currency)}</td>
+        </tr>)}</tbody></table></div>}
+        {preview.warnings.length > 0 && <div className={`${styles.notice} ${styles.tools}`}><ul>{preview.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div>}
+        {preview.reviewToken && <label className={styles.importConfirm}><input type="checkbox" checked={checked} disabled={locked} onChange={(event) => setChecked(event.target.checked)} /><span>I have checked the quantities, dates, packaging and any required delivery temperatures against this delivery.</span></label>}
+      </section>}
+    </div>
+    {table && <div className={styles.footer}>
+      <p className={styles.hint}>{preview?.reviewToken ? `${preview.items.length} batches ready to import into ${location.name}.` : "Preview the extracted details before adding stock."}</p>
+      {error && <div ref={errorRef} tabIndex={-1} className={styles.error} role="alert"><p>{error}</p>{Object.keys(fieldErrors).length > 0 && <ul>{Object.entries(fieldErrors).map(([field, message]) => <li key={field}>{field}: {message}</li>)}</ul>}{status === "uncertain" && <p>The result is not confirmed. Retry this same import to recover it without adding duplicate stock.</p>}</div>}
+      <div className={`${styles.actions} ${styles.tools}`}>
+        {status === "uncertain" ? <Button type="button" onClick={() => void run("import")}>Retry same import</Button>
+          : preview?.reviewToken ? <Button type="button" disabled={locked || !checked} onClick={() => void run("import")}><Upload size={17} aria-hidden="true" />{status === "importing" ? "Importing stock…" : "Import stock"}</Button>
+          : <Button type="button" disabled={locked} onClick={() => void run("preview")}>{status === "previewing" ? "Checking stock…" : "Preview stock"}</Button>}
+      </div>
+    </div>}
+    {!table && error && <div ref={errorRef} tabIndex={-1} className={`${styles.error} ${styles.importFileError}`} role="alert">{error}</div>}
+  </div>;
+}

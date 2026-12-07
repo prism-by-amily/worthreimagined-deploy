@@ -294,13 +294,14 @@ are never imported by application code.
 
 ## Inventory migrations and isolated verification
 
-Four additive migrations follow the existing organisation migration:
+Five inventory migrations follow the existing organisation migration:
 
 1. `20261204120000_inventory_locations_catalogue`: restaurants, assignments, storage and catalogue.
 2. `20261204120100_stock_registration`: receipts, batches, containers, ledger and idempotency.
 3. `20261204120200_inventory_integrity`: finite/balanced quantity checks, scoped foreign keys,
    append-only ledger enforcement and deferred receipt/container reconciliation.
 4. `20261204150000_product_opening_rules`: verified opening duration, after-opening storage and evidence.
+5. `20261207120000_optional_stock_storage`: optional batch/container storage assignment, preserving existing assignments, scoped foreign keys and all quantity/safety constraints.
 
 These migrations were validated on development branch
 `dev-stock-registration-20261204` (`br-weathered-tree-bj1nbvt4`). It expires
@@ -356,3 +357,61 @@ No worker runtime or predictive forecasting algorithm is included yet.
 
 References: [Next.js PWA guidance](https://nextjs.org/docs/app/guides/progressive-web-apps),
 [Neon and Prisma](https://neon.com/docs/guides/prisma).
+
+## Supplier CSV stock import
+
+**Add stock** opens with **Upload CSV** selected. Staff can switch to **Enter manually**;
+unsaved drafts are preserved in both methods until the restaurant changes. Upload a
+UTF-8 `.csv` file for one supplier delivery (up to 20 stock rows, 100 KB), check the
+automatically matched columns, supply any shared delivery details, and preview the
+stock. Confirm the actual delivery checks, then choose **Import stock**. All rows
+must be valid before anything is saved. The existing registration transaction creates
+the receipt, catalogue records as needed, batches, containers and movements together.
+The importer adds no tables. Migration `20261207120000_optional_stock_storage` enables optional storage assignment.
+
+Download `/stock-import-template.csv` from the upload screen for an example with
+packaged and bulk stock. Common column aliases and comma, semicolon or tab delimiters
+are detected. Quoted fields, escaped quotes, embedded newlines, UTF-8 BOM and CRLF
+are supported. The mapping can be corrected before previewing; supplier-specific
+mappings are not yet saved between uploads.
+
+New products need a product name, tracking mode (`PACKAGED` or `BULK`), measurement
+unit (`G`, `KG`, `ML`, `L`, `EACH`) and storage type (`AMBIENT`, `CHILLED`, `FROZEN`).
+Packaged products also need quantity per container. Existing products are matched
+by exact barcode, or an unambiguous exact name/brand if no barcode is supplied; the
+catalogue supplies missing product defaults. Ambiguous matches require correction.
+Supplier names match existing suppliers in the current organisation; new names are
+created only when the import commits.
+
+Each row describes one batch and includes its received quantity and manufacturer
+batch number (or missing-batch explanation). `quantity` means container count for
+packaged stock and the declared measurement unit for bulk stock. Optional
+`units_per_case` multiplies packaged received/accepted/rejected/quarantined counts;
+prices marked `PER_CONTAINER` are always per individual container. Provide a
+`best_before` or `use_by` column, or both `expiry_date` and `date_type`. Dates use
+`YYYY-MM-DD`, with an explicit `DD/MM/YYYY` option for supplier files. Receipt times
+in the CSV require an ISO timestamp with timezone; the shared delivery-time field
+uses the restaurant timezone. All rows must share supplier, invoice, receipt time
+and delivery notes. A supplied price needs `PER_CONTAINER`, `PER_UNIT` or
+`TOTAL_BATCH` as its price basis. Missing costs remain unknown.
+
+Storage assignment is optional for both CSV imports and manual entry. Leave it blank
+to save stock as **Not assigned**. Provided storage names and shared storage defaults
+are still checked against the selected restaurant, storage type and disposition. Packaging and delivery-temperature checks, permissions,
+expiry rules and quantity limits are identical to manual entry. New supplier product
+safety/allergen/opening information remains unverified. Chilled/frozen stock requires
+an existing catalogue product with verified delivery-temperature limits before it can
+be accepted; otherwise quarantine it or complete catalogue setup using manual entry.
+
+`POST /api/stock-imports` supports read-only `preview` and confirmed `import` actions.
+The server reparses the CSV and rechecks permissions, catalogue matches and the
+review token at import. Parsed-file fingerprints reuse the existing stock-registration
+idempotency records: repeating the same file in the same restaurant, including after
+a timeout or concurrent upload, returns the original receipt. This does not identify
+a changed/re-exported file as the same delivery; check invoice references before
+importing a revised supplier export. CSV files and preview data are not persisted.
+
+`npm run test:inventory` includes CSV parser and conversion tests. The isolated
+integration suite covers preview without writes, existing/new products, atomic
+packaged/bulk imports, duplicate/concurrent uploads, stale previews, delivery
+confirmation, permissions and restaurant isolation.

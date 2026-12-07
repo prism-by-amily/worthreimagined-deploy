@@ -41,7 +41,7 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
         <div><dt>State</dt><dd>{container.state.toLowerCase()}</dd></div>
         <div><dt>Disposition</dt><dd>{container.disposition.toLowerCase()}</dd></div>
         <div><dt>Remaining quantity</dt><dd>{stockQuantity(container.remainingQuantity, container.unit)}</dd></div>
-        <div><dt>Storage</dt><dd>{container.storage}</dd></div>
+        <div><dt>Storage</dt><dd>{container.storage ?? "Not assigned"}</dd></div>
       </dl>
       <Link href="/inventory">Back to Inventory</Link>
     </section>

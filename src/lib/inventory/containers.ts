@@ -32,7 +32,7 @@ export async function getContainer(id: string) {
   if (!container) throw new InventoryError(404, "Container not found.");
   return {
     id: container.id, serial: container.serial, state: container.state, disposition: container.disposition,
-    remainingQuantity: container.remainingQuantity.toString(), unit: container.unit, storage: container.storage.name,
+    remainingQuantity: container.remainingQuantity.toString(), unit: container.unit, storage: container.storage?.name ?? null,
     batchId: container.batch.id, batchCode: container.batch.internalCode,
     manufacturerBatchNumber: container.batch.manufacturerBatchNumber,
     productName: recordedProduct(container.batch.productSnapshot).name ?? "Product name not recorded",

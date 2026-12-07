@@ -6,7 +6,7 @@ export default auth.middleware({
   // Skip the page-oriented redirect so API clients receive those responses.
   // Container pages also enforce auth in their DAL, retaining the QR target
   // through sign-in rather than the middleware's generic login redirect.
-  publicRoutes: ["/", "/inventory/containers", "/api/health", "/api/organisations", "/api/products", "/api/suppliers", "/api/restaurant-locations", "/api/active-location", "/api/storage-locations", "/api/stock-registrations", "/api/inventory", "/manifest.webmanifest", "/icons", "/word-texture.svg", "/sw.js", "/offline.html"],
+  publicRoutes: ["/", "/inventory/containers", "/api/health", "/api/organisations", "/api/products", "/api/suppliers", "/api/restaurant-locations", "/api/active-location", "/api/storage-locations", "/api/stock-registrations", "/api/stock-imports", "/api/inventory", "/manifest.webmanifest", "/icons", "/word-texture.svg", "/sw.js", "/offline.html"],
 });
 
 export const config = {

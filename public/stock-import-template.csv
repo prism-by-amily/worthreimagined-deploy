@@ -1,0 +1,3 @@
+product_name,barcode,brand,tracking_mode,unit,quantity_per_container,quantity,batch_number,best_before,storage_type,purchase_price,price_basis,currency,supplier,invoice_reference
+Example olive oil,,Example supplier,PACKAGED,L,1,6,EXAMPLE-LOT-001,2027-12-31,AMBIENT,6.50,PER_CONTAINER,GBP,Example Wholesale,EXAMPLE-INV-001
+Example rice,,Example supplier,BULK,KG,,10,EXAMPLE-LOT-002,2027-12-31,AMBIENT,1.80,PER_UNIT,GBP,Example Wholesale,EXAMPLE-INV-001

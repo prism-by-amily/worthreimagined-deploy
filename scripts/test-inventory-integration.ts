@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { Pool } from "@neondatabase/serverless";
 import { labelAppUrl, containerHref } from "../src/lib/inventory/container-labels";
 import { decodeQrSvg } from "../tests/inventory/qr-decode";
+import { detectCsvMapping, readStockCsv } from "../src/lib/inventory/csv-import";
 
 assert.equal(process.env.WORTH_INVENTORY_TEST_ALLOW_WRITES,"1","Explicitly allow temporary development fixtures");
 assert.equal(process.env.WORTH_INVENTORY_TEST_BRANCH,"br-weathered-tree-bj1nbvt4","Tests require the isolated inventory branch");
@@ -210,6 +211,42 @@ async function main(){
   await ok(owner,`/api/products/${a.productId}/opening-rule`,"PATCH",{...rule,openingRuleVerification:"UNVERIFIED"});
   assert.equal((await ok(owner,`/api/products/${a.productId}/opening-rule`)).verifiedAt,null);
   console.log("PASS product opening rules: save/read, separate storage/evidence, server verification identity, permissions, database constraints and immutable batch snapshots");
+
+  const csvProductName=`CSV flour ${runId}`;
+  const csv=["product_name,tracking_mode,unit,quantity_per_container,quantity,batch_number,best_before,storage_type,supplier,invoice_reference,purchase_price,price_basis",
+    `Orange juice A,PACKAGED,L,1,3,CSV-OJ,${date(5)},AMBIENT,Supplier A,CSV-${runId},1.20,PER_CONTAINER`,
+    `${csvProductName},BULK,KG,,5,CSV-FLOUR,${date(20)},AMBIENT,Supplier A,CSV-${runId},2,PER_UNIT`].join("\n");
+  const csvBody={action:"preview",expectedLocationId:a.locationId,csv,mapping:detectCsvMapping(readStockCsv(csv).headers),defaults:{supplierName:"",receivedAt:new Date().toISOString(),storageLocationId:"",quarantineStorageLocationId:"",packagingCondition:"INTACT",dateFormat:"ISO"}};
+  const csvBefore=await snapshot();
+  const checkedCsv=await ok(owner,"/api/stock-imports","POST",csvBody);
+  assert.equal(checkedCsv.preview.errors.length,0);assert.equal(checkedCsv.preview.items.length,2);assert(checkedCsv.preview.reviewToken);
+  assert.equal(checkedCsv.preview.items[0].match,"Existing product");assert.equal(checkedCsv.preview.items[1].match,"New product");
+  assert.deepEqual(await snapshot(),csvBefore);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM products WHERE organisation_id=$1 AND name=$2',[a.organisationId,csvProductName])).rows[0].n,0);
+  const csvCommit={...csvBody,action:"import",reviewToken:checkedCsv.preview.reviewToken,deliveryChecked:true};
+  assert.equal((await owner.request("/api/stock-imports","POST",{...csvCommit,deliveryChecked:false})).status,422);
+  assert.equal((await owner.request("/api/stock-imports","POST",{...csvCommit,reviewToken:"wrong"})).status,409);
+  const invalidCsv=await ok(owner,"/api/stock-imports","POST",{...csvBody,defaults:{...csvBody.defaults,storageLocationId:b.storageId}});assert.equal(invalidCsv.preview.errors.length,2);
+  assert.equal((await owner.request("/api/stock-imports","POST",{...csvBody,expectedLocationId:b.locationId})).status,409);
+  assert.equal((await member.request("/api/stock-imports","POST",csvBody)).status,403);
+  assert.equal((await client().request("/api/stock-imports","POST",csvBody)).status,401);
+  assert.equal((await owner.request("/api/stock-imports","POST",csvBody,undefined,"https://untrusted.example")).status,403);
+  assert.deepEqual(await snapshot(),csvBefore);
+  const csvImports=await Promise.all([ok(owner,"/api/stock-imports","POST",csvCommit),ok(owner,"/api/stock-imports","POST",csvCommit)]);
+  assert.equal(csvImports[0].result.receiptId,csvImports[1].result.receiptId);assert.equal(csvImports[0].result.batchIds.length,2);assert.equal(csvImports[0].result.containerCount,3);
+  const csvAfter=await snapshot();assert.equal(csvAfter.receipts,csvBefore.receipts+1);assert.equal(csvAfter.batches,csvBefore.batches+2);assert.equal(csvAfter.movements,csvBefore.movements+4);
+  const csvStorageRows=await pool.query('SELECT storage_location_id,quarantine_storage_location_id FROM inventory_batches WHERE receipt_id=$1',[csvImports[0].result.receiptId]);assert(csvStorageRows.rows.every(row=>row.storage_location_id===null&&row.quarantine_storage_location_id===null));
+  const csvContainers=await pool.query('SELECT id,storage_location_id FROM inventory_containers WHERE batch_id=ANY($1::uuid[])',[csvImports[0].result.batchIds]);assert(csvContainers.rows.every(row=>row.storage_location_id===null));
+  const unassignedContainer=await ok(owner,`/api/inventory/containers/${csvContainers.rows[0].id}`);assert.equal(unassignedContainer.storage,null);
+  const again=await ok(owner,"/api/stock-imports","POST",{...csvBody,csv:'\uFEFF'+csv.replaceAll('\n','\r\n')+'\r\n'});assert(again.result.replayed);assert.equal(again.result.receiptId,csvImports[0].result.receiptId);assert.deepEqual(await snapshot(),csvAfter);
+  const csvPage=await owner.request(`/inventory?q=${encodeURIComponent(csvProductName)}`);assert.equal(csvPage.status,200);assert(csvPage.raw.includes(csvProductName));assert(csvPage.raw.includes("5 kg"));
+  console.log("PASS CSV import: read-only preview, existing/new products, packaged/bulk stock, atomic persistence, concurrent and repeat-upload deduplication, checked delivery, stale tokens, tenant/storage isolation and permissions");
+  const noStorage=await register(receipt([batch({storageLocationId:null,quarantineStorageLocationId:null,acceptedContainerCount:7,quarantinedContainerCount:3,dispositionReason:"Staff will sort this delivery"})]));
+  const noStorageContainers=await pool.query('SELECT disposition,storage_location_id FROM inventory_containers WHERE batch_id=$1',[noStorage.batchIds[0]]);assert.equal(noStorageContainers.rows.length,10);assert(noStorageContainers.rows.every(row=>row.storage_location_id===null));assert.equal(noStorageContainers.rows.filter(row=>row.disposition==="QUARANTINED").length,3);
+  const noStoragePage=await owner.request(`/inventory?q=${encodeURIComponent(noStorage.batchCodes[0])}`);assert.equal(noStoragePage.status,200);assert(noStoragePage.raw.includes("Not assigned"));
+  const noStorageBulk=await register(receipt([batch({product:{id:bulkProduct.product.id},trackingMode:"BULK",unit:"KG",quantityPerContainer:null,receivedContainerCount:null,acceptedContainerCount:null,rejectedContainerCount:null,quarantinedContainerCount:null,receivedQuantity:"5",acceptedQuantity:"3",rejectedQuantity:"0",quarantinedQuantity:"2",storageLocationId:null,quarantineStorageLocationId:null,dispositionReason:"Staff will sort this delivery",cost:{basis:"PER_UNIT",amount:"2",currency:"GBP"}})]));assert.equal(noStorageBulk.containerCount,0);
+  const noStorageBulkRow=(await pool.query('SELECT storage_location_id,quarantine_storage_location_id,bulk_available_quantity::text,bulk_quarantined_quantity::text FROM inventory_batches WHERE id=$1',[noStorageBulk.batchIds[0]])).rows[0];assert.equal(noStorageBulkRow.storage_location_id,null);assert.equal(noStorageBulkRow.quarantine_storage_location_id,null);assert.equal(Number(noStorageBulkRow.bulk_available_quantity),3000);assert.equal(Number(noStorageBulkRow.bulk_quarantined_quantity),2000);
+  console.log("PASS optional storage: CSV and manual registration, accepted/quarantined packaged and bulk stock, null-safe container details and unassigned inventory display");
 
 }
 

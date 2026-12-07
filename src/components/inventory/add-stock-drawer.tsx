@@ -3,7 +3,7 @@
 import type { InventoryBootstrap } from "@/lib/inventory/types";
 import { Dialog } from "@/components/ui/dialog";
 import { LocationSetup } from "./location-setup";
-import { StockRegistrationForm } from "./stock-registration-form";
+import { StockEntryMethods } from "./stock-entry-methods";
 import styles from "./stock-form.module.css";
 
 export function AddStockDrawer({ open, onClose, bootstrap, resetKey, onDirtyChange, onBusyChange }: {
@@ -16,7 +16,7 @@ export function AddStockDrawer({ open, onClose, bootstrap, resetKey, onDirtyChan
       : !location ? <div className={styles.setup}><p className={styles.notice}>Choose a restaurant in the header before registering stock.</p><p className={styles.hint}>Close this drawer to select a location. Only restaurants you can access are listed.</p></div>
       : !location.canRegisterStock ? <div className={styles.setup}><p className={styles.notice}>You can view {location.name}, but stock registration requires permission from an owner or admin.</p></div>
       : <><p className={styles.intro}><span className={styles.locationName}>{location.name}</span>{location.organisationName} · {location.timeZone}</p>
-        <StockRegistrationForm key={`${location.id}-${resetKey}`} location={location} onDirtyChange={onDirtyChange} onBusyChange={onBusyChange} onViewInventory={onClose} />
+        <StockEntryMethods key={`${location.id}-${resetKey}`} location={location} onDirtyChange={onDirtyChange} onBusyChange={onBusyChange} onViewInventory={onClose} />
       </>}
   </Dialog>;
 }
