@@ -81,3 +81,4 @@ $$;
 CREATE TRIGGER expiry_action_events_append_only
   BEFORE UPDATE OR DELETE ON "expiry_action_events"
   FOR EACH ROW EXECUTE FUNCTION reject_expiry_event_change();
+
