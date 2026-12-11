@@ -1,0 +1,7 @@
+.plans { margin-bottom: 28px; }
+.plans h2 { margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+.plans ul { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; margin: 0; padding: 0; }
+.plans li { display: grid; gap: 7px; min-width: 0; max-width: 100%; }
+.plans li > span:first-child { color: var(--muted-foreground); font-size: 10px; }
+.plans a { display: inline-flex; align-items: center; min-height: 36px; color: var(--primary); font-size: 11px; }
+.plans a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }

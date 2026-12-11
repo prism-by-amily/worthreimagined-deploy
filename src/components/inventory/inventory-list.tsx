@@ -6,6 +6,7 @@ import { expiryNotice } from "@/lib/inventory/expiry";
 import { openingDurationLabel } from "@/lib/inventory/opening-rules";
 import { INVENTORY_PAGE_SIZE, inventoryFilters, inventoryHref, stockDate, stockMoney, stockQuantity, type InventoryItem, type InventoryListing } from "@/lib/inventory/listing";
 import { RefreshInventory } from "./refresh-inventory";
+import { StockActionSummary } from "@/components/expiry/stock-action-summary";
 import styles from "./inventory-list.module.css";
 
 const words = (value: string | null | undefined) => value ? value.toLowerCase().replaceAll("_", " ").replace(/^\w/, (letter) => letter.toUpperCase()) : "Not recorded";
@@ -98,13 +99,14 @@ export function InventoryList({ listing }: { listing: InventoryListing }) {
         const expiry = retained ? expiryNotice(item.dateType, item.printedExpiryDate, asOf, timeZone) : null;
         return <li key={item.id} className={styles.batchCard} data-expiry={expiry?.tone}><details className={styles.batch} data-expiry={expiry?.tone}>
           <summary className={styles.batchSummary} aria-label={`View product details for ${item.name}, batch ${item.manufacturerBatchNumber ?? item.code}${expiry ? `, ${expiry.label}` : ""}`}>
-            <div className={styles.product}><strong>{item.name}</strong><span>{[item.brand, item.category].filter(Boolean).join(" · ") || item.supplier}</span>{expiry && <span className={styles.expiryBadge} data-tone={expiry.tone}><Clock3 size={13} aria-hidden="true" /><span>{expiry.label}</span></span>}<span className={styles.batchCode}>Batch {item.manufacturerBatchNumber ?? item.code}</span></div>
+            <div className={styles.product}><strong>{item.name}</strong><span>{[item.brand, item.category].filter(Boolean).join(" · ") || item.supplier}</span>{expiry && <span className={styles.expiryBadge} data-tone={expiry.tone}><Clock3 size={13} aria-hidden="true" /><span>{expiry.label}</span></span>}<span className={styles.batchCode}>Batch {item.manufacturerBatchNumber ?? item.code}</span><StockActionSummary plan={item.action} timeZone={timeZone} unit={item.unit} /></div>
             <div className={styles.quantity}><span className={styles.mobileLabel}>Stock remaining</span><strong>{stockQuantity(item.acceptedRemaining, item.unit)}</strong><span>Accepted remaining</span>{item.quarantinedRemaining !== "0" && <span className={styles.attention}>{stockQuantity(item.quarantinedRemaining, item.unit)} quarantined</span>}{item.trackingMode === "PACKAGED" && <span>{formatCount(item.remainingContainerCount)} containers retained</span>}{item.quantityQuality === "ESTIMATED" && <span className={styles.badge}>Estimated quantity</span>}</div>
             <div className={styles.date}><span className={styles.mobileLabel}>Printed date</span><strong>{item.dateType === "NOT_APPLICABLE" ? "Not applicable" : stockDate(item.printedExpiryDate, timeZone)}</strong>{item.dateType !== "NOT_APPLICABLE" && <span>{words(item.dateType)}</span>}{expired && !expiry && <span className={item.dateType === "USE_BY" ? styles.critical : styles.attention}>{item.dateType === "USE_BY" ? "Use-by passed" : "Best-before passed"}</span>}{dateUnverified && <span className={styles.attention}>Date needs verification</span>}</div>
             <div className={styles.storage}><span className={styles.mobileLabel}>Storage</span><strong>{item.storage ?? item.quarantineStorage ?? (retained ? "Not assigned" : "No retained stock")}</strong>{item.quarantineStorage && item.storage && <span>Quarantine: {item.quarantineStorage}</span>}<span>{item.supplier}</span></div>
             <ChevronDown className={styles.chevron} size={18} aria-hidden="true" />
           </summary>
           <BatchDetails item={item} timeZone={timeZone} />
+          {item.action && <div className={styles.batchActions}><p>Action plan recorded for this batch.</p><Button asChild variant="outline"><Link href={`/expiry-management?${new URLSearchParams({ q: item.code })}`}>View action plan<ArrowRight size={16} aria-hidden="true" /></Link></Button></div>}
         </details>
           {item.trackingMode === "PACKAGED" && <div className={styles.batchActions}>
             <p>View and print a QR label for each container.</p>

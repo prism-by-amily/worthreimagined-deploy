@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { ExpiryWorkspace } from "@/components/expiry/expiry-workspace";
+import { activeContext } from "@/lib/inventory/context";
+import { InventoryError, missingInventorySchema } from "@/lib/inventory/errors";
+import { listExpiries } from "@/lib/expiry/list";
+import { expirySearch, type ExpirySearch } from "@/lib/expiry/presentation";
+
+export const metadata: Metadata = { title: "Expiry Management" };
+
+async function loadExpiries(search: ExpirySearch) {
+  try {
+    const context = await activeContext();
+    return { state: "ready" as const, listing: await listExpiries(context, search) };
+  } catch (error) {
+    if (error instanceof InventoryError && error.status === 401) redirect("/auth/sign-in");
+    if (missingInventorySchema(error)) return { state: "unavailable" as const };
+    if (error instanceof InventoryError && [404, 409].includes(error.status)) return { state: "unselected" as const };
+    throw error;
+  }
+}
+
+export default async function ExpiryManagementPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await connection();
+  const result = await loadExpiries(expirySearch(await searchParams));
+  if (result.state === "ready") return <ExpiryWorkspace listing={result.listing} />;
+  return <><div className="app-page-heading"><h1>Expiry Management</h1><p>Printed dates, organised for your next stock check.</p></div>
+    {result.state === "unavailable" ? <section className="app-error-panel"><h2>Stock dates are not available yet</h2><p>Inventory database setup has not been activated for this environment.</p></section>
+      : <section className="app-error-panel"><h2>Choose a restaurant</h2><p>Select a restaurant in the header to see its stock dates. If you have no restaurants yet, use Add stock to set one up.</p></section>}
+  </>;
+}

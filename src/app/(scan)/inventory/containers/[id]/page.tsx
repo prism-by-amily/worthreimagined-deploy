@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
+import { StockActionSummary } from "@/components/expiry/stock-action-summary";
 import { getContainer } from "@/lib/inventory/containers";
 import { containerHref, printedExpiryLabel } from "@/lib/inventory/container-labels";
 import { InventoryError } from "@/lib/inventory/errors";
@@ -32,6 +33,8 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
     <section className={styles.containerCard} aria-labelledby="container-heading">
       <p className={styles.eyebrow}>Container details</p>
       <h1 id="container-heading">{container.productName}</h1>
+      <StockActionSummary plan={container.action} timeZone={container.timeZone} unit={container.unit} />
+      {container.action && <p className={styles.planScope}>Batch plan · Applies to {stockQuantity(container.action.quantity, container.unit)} across this batch.</p>}
       <p>{container.organisationName} · {container.locationName}</p>
       <p className={styles.containerExpiry}>{printedExpiryLabel(container.dateType, container.printedExpiryDate)}</p>
       <dl className={styles.containerDetails}>

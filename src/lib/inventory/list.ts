@@ -1,12 +1,13 @@
 import "server-only";
 import { getDb } from "@/lib/db";
+import { batchActionPlans } from "@/lib/expiry/plan-summaries";
 import type { Prisma } from "@/generated/prisma/client";
 import { locationContext, type InventoryContext } from "./context";
 import { InventoryError } from "./errors";
 import { INVENTORY_PAGE_SIZE, recordedProduct, type InventoryItem, type InventoryListing, type InventorySearch } from "./listing";
 
 export async function listInventory(context: InventoryContext, search: InventorySearch): Promise<InventoryListing> {
-  return getDb().$transaction(async (tx) => {
+  const listing = await getDb().$transaction(async (tx) => {
     const fresh = await locationContext(context.userId, context.locationId, tx);
     if (fresh.organisationId !== context.organisationId) throw new InventoryError(409, "The restaurant context changed. Select your restaurant again.");
     const where: Prisma.InventoryBatchWhereInput = { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId };
@@ -59,6 +60,7 @@ export async function listInventory(context: InventoryContext, search: Inventory
       const accepted = groups.find((group) => group.batchId === batch.id && group.disposition === "ACCEPTED");
       const quarantined = groups.find((group) => group.batchId === batch.id && group.disposition === "QUARANTINED");
       return {
+        action: null,
         id: batch.id, productId: batch.productId, code: batch.internalCode, name: batch.product.name, brand: batch.product.brand, category: batch.product.category?.name ?? null,
         manufacturerBatchNumber: batch.manufacturerBatchNumber, missingBatchReason: batch.missingBatchReason,
         trackingMode: batch.trackingMode, unit: batch.unit, quantityQuality: batch.quantityQuality,
@@ -80,4 +82,6 @@ export async function listInventory(context: InventoryContext, search: Inventory
     });
     return { items, search: { ...search, page }, total, pages, timeZone: fresh.timeZone, asOf: new Date().toISOString() };
   }, { isolationLevel: "RepeatableRead" });
+  const { plans } = await batchActionPlans(context, listing.items.map((item) => item.id));
+  return { ...listing, items: listing.items.map((item) => ({ ...item, action: plans.get(item.id) ?? null })) };
 }
