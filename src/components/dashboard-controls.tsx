@@ -4,7 +4,7 @@ import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/client";
 import { Button } from "@/components/ui/button";
-import { WhiskLoader } from "@/components/whisk-loader";
+import { PrismLoader } from "@/components/prism-loader";
 
 export function SignOut({ className }: { className?: string }) {
   const router = useRouter();
@@ -21,7 +21,7 @@ export function SignOut({ className }: { className?: string }) {
     } catch { setError("Couldn’t sign out. Check your connection and try again."); }
     finally { setPending(false); }
   }
-  return <div><Button variant="outline" className={className} onClick={signOut} disabled={busy}>{busy && <WhiskLoader label="Signing out…" />}{busy ? "Signing out…" : "Sign out"}</Button>{error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}</div>;
+  return <div><Button variant="outline" className={className} onClick={signOut} disabled={busy}>{busy && <PrismLoader label="Signing out…" />}{busy ? "Signing out…" : "Sign out"}</Button>{error && <p role="alert" className="mt-2 text-sm text-red-800">{error}</p>}</div>;
 }
 
 export function CreateOrganisation({ hasOrganisations }: { hasOrganisations: boolean }) {
@@ -53,9 +53,9 @@ export function CreateOrganisation({ hasOrganisations }: { hasOrganisations: boo
     finally { submitting.current = false; setPending(false); }
   }
   return <div className="mt-6" aria-busy={busy}>
-    {navigating && <WhiskLoader label="Updating your workspace…" />}
+    {navigating && <PrismLoader label="Updating your workspace…" />}
     {message && <p role="status" className="mb-4 text-sm">{message}</p>}
     {!showForm ? <Button variant="outline" onClick={() => { setMessage(""); setShowForm(true); }}>Add another organisation</Button> :
-      <form onSubmit={submit} className="space-y-4"><label className="block text-sm font-medium">Organisation name<input name="name" required minLength={2} maxLength={100} disabled={busy} className="mt-2 block w-full max-w-md rounded-lg border border-border bg-white px-3 py-3 focus-visible:outline-2 focus-visible:outline-ring" /></label>{error && <p role="alert" className="text-sm text-red-800">{error}</p>}<div className="flex gap-3"><Button type="submit" disabled={busy}>{busy && <WhiskLoader label="Creating organisation…" />}{busy ? "Creating…" : "Create organisation"}</Button>{hasOrganisations && <Button type="button" variant="outline" disabled={busy} onClick={() => setShowForm(false)}>Cancel</Button>}</div></form>}
+      <form onSubmit={submit} className="space-y-4"><label className="block text-sm font-medium">Organisation name<input name="name" required minLength={2} maxLength={100} disabled={busy} className="mt-2 block w-full max-w-md rounded-lg border border-border bg-white px-3 py-3 focus-visible:outline-2 focus-visible:outline-ring" /></label>{error && <p role="alert" className="text-sm text-red-800">{error}</p>}<div className="flex gap-3"><Button type="submit" disabled={busy}>{busy && <PrismLoader label="Creating organisation…" />}{busy ? "Creating…" : "Create organisation"}</Button>{hasOrganisations && <Button type="button" variant="outline" disabled={busy} onClick={() => setShowForm(false)}>Cancel</Button>}</div></form>}
   </div>;
 }

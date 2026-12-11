@@ -1,5 +1,5 @@
-import { WhiskLoader } from "@/components/whisk-loader";
+import { PrismLoadingScreen } from "@/components/prism-loader";
 
 export default function Loading() {
-  return <main id="main" className="whisk-loading-screen"><WhiskLoader large /></main>;
+  return <PrismLoadingScreen />;
 }

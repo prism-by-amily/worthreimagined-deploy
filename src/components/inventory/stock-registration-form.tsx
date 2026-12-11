@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { WhiskLoader } from "@/components/whisk-loader";
+import { PrismLoader } from "@/components/prism-loader";
 import { localNow, localReceivedAt } from "@/lib/inventory/deadlines";
 import { InventoryError } from "@/lib/inventory/errors";
 import { parseRegistration } from "@/lib/inventory/validation";
@@ -220,6 +220,6 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
     </div>
     <div className={styles.footer}><StockSummary batches={preview} />
       {error && <div id={errorId} className={styles.error} role="alert" tabIndex={-1} ref={errorRef}><p>{error}</p>{Object.values(fieldErrors).length > 0 && <details><summary>Review {Object.keys(fieldErrors).length} {Object.keys(fieldErrors).length === 1 ? "field" : "fields"}</summary><ul>{Object.entries(fieldErrors).map(([name, message]) => <li key={name}>{message}</li>)}</ul></details>}{status === "uncertain" && <p>The outcome is not confirmed. Keep this draft unchanged and retry to recover the original result safely.</p>}</div>}
-      <div className={styles.actions}>{error && status === "idle" && <Button type="button" variant="outline" onClick={() => { if (window.confirm("Discard this draft and start a new delivery? If this submission key was already used, check that delivery before registering it again.")) reset(); }}>Discard draft</Button>}<Button type="submit" disabled={status === "pending"}>{status === "pending" && <WhiskLoader label="Registering stock…" />}{status === "pending" ? "Registering stock…" : status === "uncertain" ? "Retry same registration" : "Register stock"}</Button></div><p className={styles.hint}>Your identity and final quantities are verified on the server.</p></div>
+      <div className={styles.actions}>{error && status === "idle" && <Button type="button" variant="outline" onClick={() => { if (window.confirm("Discard this draft and start a new delivery? If this submission key was already used, check that delivery before registering it again.")) reset(); }}>Discard draft</Button>}<Button type="submit" disabled={status === "pending"}>{status === "pending" && <PrismLoader label="Registering stock…" />}{status === "pending" ? "Registering stock…" : status === "uncertain" ? "Retry same registration" : "Register stock"}</Button></div><p className={styles.hint}>Your identity and final quantities are verified on the server.</p></div>
   </form>;
 }

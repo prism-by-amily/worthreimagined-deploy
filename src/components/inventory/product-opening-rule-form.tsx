@@ -4,7 +4,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { WhiskLoader } from "@/components/whisk-loader";
+import { PrismLoader } from "@/components/prism-loader";
 import { openingDurationLabel } from "@/lib/inventory/opening-rules";
 import { parseOpeningRule } from "@/lib/inventory/validation";
 import type { OpeningRuleInput } from "@/lib/inventory/types";
@@ -50,7 +50,7 @@ export function ProductOpeningRuleForm({ product, canManage }: { product: RuleVi
     <OpeningRuleFields value={rule} onChange={(next) => { setRule(next); setSaved(false); setError(""); }} canManage={canManage} disabled={pending || !canManage} />
     {error && <div className={`${styles.error} ${styles.tools}`} id={errorId} role="alert" ref={errorRef} tabIndex={-1}><p>{error}</p>{messages.length > 0 && <ul>{messages.map((message, index) => <li key={index}>{message}</li>)}</ul>}</div>}
     {saved && <div className={`${styles.success} ${styles.tools}`} role="status">Opening rule saved. {rule.openingLifeHours ? `Use within ${openingDurationLabel(rule.openingLifeHours)} after opening.` : "Opening duration remains unknown."}</div>}
-    <div className={`${styles.actions} ${styles.tools}`}><Button asChild variant="outline"><Link href="/inventory">Back to inventory</Link></Button>{canManage && <Button type="submit" disabled={pending}>{pending && <WhiskLoader label="Saving opening rule…" />}{pending ? "Saving…" : "Save opening rule"}</Button>}</div>
+    <div className={`${styles.actions} ${styles.tools}`}><Button asChild variant="outline"><Link href="/inventory">Back to inventory</Link></Button>{canManage && <Button type="submit" disabled={pending}>{pending && <PrismLoader label="Saving opening rule…" />}{pending ? "Saving…" : "Save opening rule"}</Button>}</div>
     {!canManage && <p className={`${styles.hint} ${styles.tools}`}>Only an organisation owner or admin can change this rule.</p>}
   </form>;
 }

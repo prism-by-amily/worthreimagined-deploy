@@ -6,7 +6,7 @@ export default function Home() {
     <>
       <div className="premium-home-frame" aria-hidden="true" />
       <header className="minimal-home-nav premium-home-nav">
-        <Link href="/dashboard">Sign in <ArrowUpRight size={14} strokeWidth={1.4} aria-hidden="true" /></Link>
+        <Link href="/auth/sign-in" className="premium-home-sign-in">Sign in <ArrowUpRight size={16} strokeWidth={1.5} aria-hidden="true" /></Link>
       </header>
       <main id="main" className="minimal-home-main premium-home-main">
         <div className="premium-home-identity">

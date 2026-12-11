@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentUser } from "@/lib/organisations";
 import { AppShell } from "@/components/app-shell/app-shell";
-import { WhiskLoader } from "@/components/whisk-loader";
+import { PrismLoadingScreen } from "@/components/prism-loader";
 import { getInventoryBootstrap } from "@/lib/inventory/context";
 
 async function AuthenticatedShell({ children }: { children: ReactNode }) {
@@ -16,5 +16,5 @@ async function AuthenticatedShell({ children }: { children: ReactNode }) {
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<main id="main" className="whisk-loading-screen"><WhiskLoader large label="Opening your workspace…" /></main>}><AuthenticatedShell>{children}</AuthenticatedShell></Suspense>;
+  return <Suspense fallback={<PrismLoadingScreen label="Opening your workspace…" />}><AuthenticatedShell>{children}</AuthenticatedShell></Suspense>;
 }

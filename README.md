@@ -6,6 +6,20 @@ Food lifecycle management, predictive waste prevention and community redistribut
 This application includes Neon Auth sign-in and organisation workspaces backed by
 Neon Postgres. Stock registration supports packaged containers and bulk quantities, delivery dispositions, historical snapshots and an append-only receipt ledger.
 
+## Redistribution prototype
+
+Open **Redistribution** in the authenticated sidebar to try `/redistribution`.
+This explicitly labelled demo uses sample products, internal/partner-kitchen
+meals, donations, discounted sales and fictional recipients across sample locations.
+It is independent of the header's real restaurant selection. Summary counts,
+status/type filters, search and offer details use the same local offer list.
+**Create offer** allocates from the remaining sample stock, validates quantity,
+price and collection windows, and adds an available offer to the list.
+Sample schedules use relative demo days; they do not represent live availability.
+Changes reset on leaving the page or reloading. No redistribution APIs, database
+writes, real inventory reservations, forecasts, payments or recipient messages
+are involved. Demo fixtures live in `src/lib/redistribution/demo-data.ts`.
+
 ## Stack
 
 Next.js App Router, TypeScript, React, Tailwind CSS, shadcn-compatible UI components,

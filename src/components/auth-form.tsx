@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/client";
 import { isAuthApiError } from "@neon/auth/next";
 import { ArrowUpRight, Eye, EyeOff } from "lucide-react";
-import { WhiskLoader } from "@/components/whisk-loader";
+import { PrismLoader } from "@/components/prism-loader";
 import { containerReturnTo } from "@/lib/inventory/container-labels";
 
 export type AuthMode = "sign-in" | "sign-up" | "forgot-password" | "reset-password";
@@ -72,7 +72,7 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
       </fieldset>
       {error && <p role="alert" className="auth-feedback auth-error">{error}</p>}
       {message && <p role="status" className="auth-feedback">{message}</p>}
-      <button className="auth-submit" disabled={busy} type="submit">{busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : mode === "sign-up" ? "Create account" : mode === "forgot-password" ? "Send reset code" : "Update password"}{busy ? <WhiskLoader /> : <ArrowUpRight size={18} aria-hidden="true" />}</button>
+      <button className="auth-submit" disabled={busy} type="submit">{busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : mode === "sign-up" ? "Create account" : mode === "forgot-password" ? "Send reset code" : "Update password"}{busy ? <PrismLoader /> : <ArrowUpRight size={18} aria-hidden="true" />}</button>
       <p className="auth-switch">
         {mode === "sign-in" ? <>New here? <Link href={authHref("sign-up")}>Create an account</Link></> : mode === "sign-up" ? <>Already a member? <Link href={authHref("sign-in")}>Sign in</Link></> : <Link href={authHref("sign-in")}>Back to sign in</Link>}
       </p>
