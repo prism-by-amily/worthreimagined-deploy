@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test:neon": "node scripts/test-neon.ts",
-    "test:inventory": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/inventory/unit.test.ts tests/inventory/csv-import.test.ts",
+    "test:inventory": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/inventory/unit.test.ts tests/inventory/csv-import.test.ts tests/inventory/expiry-management.test.ts tests/inventory/expiry-actions.test.ts tests/inventory/redistribution.test.ts",
     "test:inventory:integration": "node scripts/inventory-dev.mjs integration",
     "dev:inventory": "node scripts/inventory-dev.mjs dev",
     "dev": "node scripts/build-pwa.ts && next dev --webpack",

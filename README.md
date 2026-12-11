@@ -6,19 +6,103 @@ Food lifecycle management, predictive waste prevention and community redistribut
 This application includes Neon Auth sign-in and organisation workspaces backed by
 Neon Postgres. Stock registration supports packaged containers and bulk quantities, delivery dispositions, historical snapshots and an append-only receipt ledger.
 
-## Redistribution prototype
+## Expiry Management — printed dates
 
-Open **Redistribution** in the authenticated sidebar to try `/redistribution`.
-This explicitly labelled demo uses sample products, internal/partner-kitchen
-meals, donations, discounted sales and fictional recipients across sample locations.
-It is independent of the header's real restaurant selection. Summary counts,
-status/type filters, search and offer details use the same local offer list.
-**Create offer** allocates from the remaining sample stock, validates quantity,
-price and collection windows, and adds an available offer to the list.
-Sample schedules use relative demo days; they do not represent live availability.
-Changes reset on leaving the page or reloading. No redistribution APIs, database
-writes, real inventory reservations, forecasts, payments or recipient messages
-are involved. Demo fixtures live in `src/lib/redistribution/demo-data.ts`.
+Open **Expiry Management** in the authenticated sidebar for the selected restaurant's
+registered stock. The page reads real remaining stock, including held stock and past
+use-by batches. Rejected, consumed, discarded and zero-quantity stock is excluded.
+Use-by safety dates, best-before quality reviews, missing dates and dates confirmed
+not applicable stay distinct. Filters cover today, the next three/ten calendar days
+(including today), past use-by, past best-before and missing dates.
+
+Search and date-type filters apply to both summary counts and paginated results;
+counts are batches, never mixed units or individual containers. Quantities are
+recorded amounts, not a fresh physical count. Container storage comes from current
+container records. The page refreshes at the restaurant's next local midnight and
+when returning to a stale tab, with a manual refresh available.
+
+This first step monitors printed dates. It does not infer opening times, change
+stock or disposition, record morning checks/disposal, or send expiry notifications.
+Opened stock needs its separate opening-label check. No database migration is needed.
+
+## Manager expiry action plans
+
+Owners/admins can choose **Take action** beside a batch in Expiry Management.
+Plans cover use first, redistribution, transfer, preparation, freezing, review and
+disposal, with a quantity, local deadline, notes and planned/in-progress/completed/
+cancelled status. Assigned members can read plans and their latest 20 history entries.
+Every save checks current permissions, restaurant, stock quantity and printed dates.
+Revision checks prevent overwrites; request keys make retries idempotent. History
+records the acting user and time and is append-only at the database level.
+
+The latest batch plan appears beside its product in Inventory, Expiry Management,
+real-stock redistribution, scanned container details and the label screen header.
+Product opening-rule pages list plans separately by batch for the selected restaurant.
+The compact summary shows action, status, planned quantity and local deadline;
+closed plans remain visible with their last update time. Paper QR labels keep their
+stable identity/date information; scanning shows the current plan. Plan reads are
+batched per page and never attached to other batches just because names match.
+
+Rescue plans use accepted bulk stock or accepted sealed containers. Held/opened
+packaged stock needs separate review; unknown and past-best-before dates only allow
+review/disposal plans, and past-use-by stock only allows disposal planning. Rescue
+deadlines must precede the printed-date cutoff. Cooking/freezing plans never extend
+shelf life. Closing an existing plan retains its original action, amount and deadline.
+
+**Redistribution** shows planned stock and saved real offers under **Your offers**.
+Saving or completing a plan records manager follow-through; it does not
+reserve/deplete stock, publish an offer, approve food safety, contact recipients or
+record a physical handover. Confirm quantities, suitability and collection separately.
+
+The additive `20261211190000_expiry_action_plans` migration creates the plan/event
+tables, scoped foreign keys, value constraints and append-only history trigger.
+Unmigrated environments retain the printed-date monitor with actions unavailable.
+The migration and persistence/concurrency/permission tests were verified on isolated
+branch `dev-expiry-actions-20261211` (`br-morning-hill-bjwktts6`), expiring
+**18 December 2026 at 18:00 UTC**. `node scripts/expiry-actions-dev.mjs test` runs the
+guarded integration checks there; `node scripts/expiry-actions-dev.mjs dev` previews
+it on localhost:3210. These commands keep existing env files and production pointers
+unchanged. The test creates action history and a read-only test membership only on
+that disposable branch. After reviewing the SQL and passing checks, this migration
+was also applied to the configured existing database on 11 December 2026. Other
+environments need their own migration-status check and activation.
+
+## Redistribution offers
+
+`/redistribution` uses the selected restaurant's real stock; there are no demo
+fixtures. **Your offers** combines active redistribution plans with saved offers.
+Unallocated plan balances appear as Planned rows. **Create offer** loads a fresh,
+searchable, paginated dropdown of those batches, preselecting the row when opened
+there. Managers can save a donation or priced offer with audience, quantity, local
+collection window and notes. Assigned members can view offers.
+
+The server rechecks current membership, plan revision, accepted unopened/bulk
+stock, whole-container increments and plan/printed deadlines. Active offers share
+the plan's allocation using decimal arithmetic in serializable transactions.
+Retry keys prevent duplicate offers. Cancelled or expired offers release their
+allocation. Offers needing a cancelled/changed plan or more stock are shown as
+Needs review. The page refreshes at visible deadlines, local midnight and on
+returning to a stale tab. Search, status/type filters and pagination run in the
+database. Creation/cancellation does not alter stock quantities or close the
+action plan; recipient claiming, payment and physical handover are separate flows.
+
+Managers can delete saved offers from the list or offer details after a confirmation.
+Deletion moves them to the Deleted tab and releases their allocation. Undo or Restore
+recovers the saved terms; live offers must pass current stock, plan and deadline checks
+again. Cancelled/expired historical offers remain historical when restored. Deletion
+keeps the original retry key so a late creation retry cannot recreate a deleted offer.
+The additive `20261211201500_offer_deletion` migration stores the deleting actor/time
+without changing stock, plans or existing offers.
+
+The additive `20261211194500_redistribution_offers` migration adds scoped offer
+records, actor metadata, retry keys and constraints. Test it with
+`node scripts/redistribution-dev.mjs migrate`, then `node scripts/redistribution-dev.mjs test`.
+Both commands use the existing disposable expiry-actions branch; env files and
+production pointers are unchanged. `node scripts/redistribution-dev.mjs dev`
+previews it at localhost:3210. Integration checks cover persistence, allocation
+races, retries, cancellation, changed-plan review, expiry and location/role isolation.
+After branch verification, the offers migration was also applied to the configured
+existing database on 11 December 2026. No stock or manager plans were changed by it.
 
 ## Stack
 

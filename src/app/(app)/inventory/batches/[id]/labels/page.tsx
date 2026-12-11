@@ -9,6 +9,7 @@ import { InventoryError } from "@/lib/inventory/errors";
 import { uuid } from "@/lib/inventory/validation";
 import { qrSymbol } from "@/lib/inventory/qr";
 import { PrintLabels } from "@/components/inventory/print-labels";
+import { StockActionSummary } from "@/components/expiry/stock-action-summary";
 import styles from "@/components/inventory/container-labels.module.css";
 
 export const metadata: Metadata = { title: "Container labels", robots: { index: false, follow: false } };
@@ -27,7 +28,8 @@ async function load(id: string) {
 
 export default async function BatchLabelsPage({ params }: { params: Promise<{ id: string }> }) {
   await connection();
-  const batch = await load((await params).id);
+  const id = (await params).id;
+  const batch = await load(id);
   const config = labelAppUrl(process.env.WORTH_APP_URL);
   const expiry = printedExpiryLabel(batch.dateType, batch.printedExpiryDate);
   const hasContainers = batch.containers.length > 0;
@@ -35,6 +37,7 @@ export default async function BatchLabelsPage({ params }: { params: Promise<{ id
     <div className={styles.controls}>
       <Link href="/inventory">Back to Inventory</Link>
       <div className="app-page-heading"><h1>Container labels</h1><p>{batch.productName} · {batch.internalCode} · {batch.locationName}</p></div>
+      {batch.action && <div className={styles.batchPlan}><StockActionSummary plan={batch.action} timeZone={batch.timeZone} unit={batch.unit} /><Link href={`/expiry-management?${new URLSearchParams({ q: batch.internalCode })}`}>View batch action plan →</Link></div>}
       {!hasContainers ? <section className="app-error-panel"><h2>No container labels</h2><p>{batch.trackingMode === "BULK" ? "Bulk stock has no individual containers." : "This batch has no retained containers. Rejected deliveries do not create container records."}</p></section>
         : config.error ? <section className="app-error-panel" role="status"><h2>Configure the label URL</h2><p>{config.error}</p><p>Restart the app after updating its environment. No QR labels have been generated.</p></section>
         : <><div className={styles.printToolbar}><p>{batch.containers.length} containers · {batch.containers.length} labels</p><PrintLabels /></div><p>Print on A4 paper at 100% scale with browser headers and footers off, then cut along the borders. Each label belongs to its printed container serial. Reprinting uses the same QR.</p><p>QR destination: <strong>{config.url}</strong>. Open this address on a phone and confirm it reaches this app before attaching labels. Scanning requires sign-in and restaurant access.</p></>}

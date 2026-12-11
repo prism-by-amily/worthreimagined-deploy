@@ -1,98 +1,98 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Info, Package, ChefHat, ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { useRef, useState, type FormEvent } from "react";
+import { Temporal } from "@js-temporal/polyfill";
+import { ArrowRight, Package, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { audienceLabels, demoStock, formatQuantity, priceUnit, remainingDemoQuantity, type CollectionDay, type DemoOffer, type OfferAudience, type OfferMode } from "@/lib/redistribution/demo-data";
+import { StockActionSummary } from "@/components/expiry/stock-action-summary";
+import { inventoryRequest, messageFor } from "@/components/inventory/client-api";
+import { Decimal } from "@/lib/inventory/quantities";
+import { localReceivedAt } from "@/lib/inventory/deadlines";
+import { stockDate, stockQuantity } from "@/lib/inventory/listing";
+import { audienceLabels, offerUnit, type CandidateListing, type OfferMode } from "@/lib/redistribution/offers";
 import styles from "./redistribution.module.css";
 
-export function CreateOfferForm({ offers, onCreate, onCancel }: {
-  offers: DemoOffer[];
-  onCreate: (offer: DemoOffer) => void;
-  onCancel: () => void;
+export function CreateOfferForm({ initial, initialPlanId, locationId, onCreate, onCancel, onPending }: {
+  initial: CandidateListing; initialPlanId?: string; locationId: string; onCreate: () => void; onCancel: () => void; onPending: (pending: boolean) => void;
 }) {
-  const [stockId, setStockId] = useState(demoStock[0].id);
-  const [mode, setMode] = useState<OfferMode>("donation");
+  const [result, setResult] = useState(initial);
+  const [planId, setPlanId] = useState(initialPlanId ?? initial.items.find((item) => !item.blocked)?.plan.id ?? initial.items[0]?.plan.id ?? "");
+  const [query, setQuery] = useState("");
+  const [mode, setMode] = useState<OfferMode>("DONATION");
+  const [pending, setPending] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [error, setError] = useState("");
-  const stock = demoStock.find((item) => item.id === stockId)!;
-  const remaining = remainingDemoQuantity(stock, offers);
-  const StockIcon = stock.kind === "meal" ? ChefHat : Package;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const quantity = Number(data.get("quantity"));
-    const day = String(data.get("day")) as CollectionDay;
-    const start = String(data.get("start"));
-    const end = String(data.get("end"));
-    const price = mode === "sale" ? String(data.get("price")) : "0";
-    const pricePence = Math.round(Number(price) * 100);
-    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > remaining) {
-      setError(`Enter a quantity between ${stock.unit === "kg" ? "0.1 kg" : formatQuantity(1, stock.unit)} and ${formatQuantity(remaining, stock.unit)}.`);
-      return;
-    }
-    if (stock.unit === "kg" ? Math.abs(quantity * 10 - Math.round(quantity * 10)) > 0.000001 : !Number.isInteger(quantity)) {
-      setError(stock.unit === "kg" ? "Use increments of 0.1 kg." : "Enter a whole number of items.");
-      return;
-    }
-    if (end <= start) { setError("Collection must end after its start time."); return; }
-    if (day === "tomorrow" && stock.latestCollectionDay === "today") { setError("This item must be collected today."); return; }
-    if (mode === "sale" && (!/^\d+(\.\d{1,2})?$/.test(price) || !Number.isFinite(pricePence) || pricePence < 1 || pricePence > 1000000)) {
-      setError("Enter a price between £0.01 and £10,000, using at most two decimal places.");
-      return;
-    }
-    onCreate({
-      id: `DEMO-${1001 + offers.length}`, stockId, quantity, mode, pricePence,
-      audience: String(data.get("audience")) as OfferAudience,
-      day, start, end, status: "available", notes: String(data.get("notes") ?? "").trim(),
-    });
+  const request = useRef<{ body: string; key: string } | null>(null);
+  const busy = useRef(false);
+  const stock = result.items.find((item) => item.plan.id === planId);
+  const unit = offerUnit(stock?.unit ?? "EACH");
+  const available = stock ? new Decimal(stock.available).div(unit.factor).toFixed() : "0";
+  const increment = stock?.quantityPerContainer ? new Decimal(stock.quantityPerContainer).div(unit.factor).toFixed() : stock?.unit === "EACH" ? "1" : "0.000001";
+  const suggested = stock ? new Decimal(available).div(increment).floor().mul(increment).toFixed() : "0";
+  const local = (value: string) => Temporal.Instant.from(value).toZonedDateTimeISO(result.timeZone).toPlainDateTime().toString({ smallestUnit: "minute" });
+  const [start] = useState(() => Math.ceil((Date.now() + 120_000) / 60_000) * 60_000);
+  async function search(page = 1) {
+    if (busy.current || searching) return;
+    setSearching(true); setError("");
+    try {
+      const next = await inventoryRequest<CandidateListing>(`/api/redistribution/candidates?${new URLSearchParams({ q: query, page: String(page) })}`);
+      if (next.locationId !== locationId) throw new Error("The restaurant changed. Reopen Create offer.");
+      setResult(next); setPlanId(next.items.find((item) => !item.blocked)?.plan.id ?? next.items[0]?.plan.id ?? "");
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setSearching(false); }
   }
-
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!stock || busy.current || searching) return;
+    setError("");
+    try {
+      const data = new FormData(event.currentTarget);
+      const price = String(data.get("price") ?? "0");
+      if (mode === "SALE" && !/^\d+(?:\.\d{1,2})?$/.test(price)) throw new Error("Use at most two decimal places for the price.");
+      const fields = { expectedLocationId: locationId, planId: stock.plan.id, expectedRevision: stock.plan.revision,
+        quantity: new Decimal(String(data.get("quantity"))).mul(unit.factor).toFixed(), mode, audience: String(data.get("audience")),
+        priceMinor: mode === "DONATION" ? 0 : new Decimal(price).mul(100).toNumber(),
+        collectionStart: localReceivedAt(String(data.get("collectionStart")), result.timeZone), collectionEnd: localReceivedAt(String(data.get("collectionEnd")), result.timeZone), notes: String(data.get("notes") ?? ""),
+      };
+      const body = JSON.stringify(fields);
+      if (request.current?.body !== body) request.current = { body, key: crypto.randomUUID() };
+      busy.current = true; setPending(true); onPending(true);
+      await inventoryRequest("/api/redistribution/offers", { method: "POST", body: JSON.stringify({ ...fields, requestKey: request.current.key }) });
+      onCreate();
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { busy.current = false; setPending(false); onPending(false); }
+  }
   return <form onSubmit={submit} className={styles.form}>
-    <p className={styles.formIntro}>Choose sample stock and set up a collection offer.</p>
-    <label className={styles.field}>Product or prepared meal
-      <select name="stock" value={stockId} onChange={(event) => { setStockId(event.target.value); setError(""); }}>
-        {(["product", "meal"] as const).map((kind) => <optgroup key={kind} label={kind === "product" ? "Products" : "Prepared meals"}>
-          {demoStock.filter((item) => item.kind === kind).map((item) => <option key={item.id} value={item.id} disabled={remainingDemoQuantity(item, offers) === 0}>{item.name} · {formatQuantity(remainingDemoQuantity(item, offers), item.unit)} left</option>)}
-        </optgroup>)}
-      </select>
-    </label>
-    <div className={styles.stockPreview}>
-      <span className={styles.itemIcon} data-kind={stock.kind}><StockIcon size={21} aria-hidden="true" /></span>
-      <div><strong>{stock.location}</strong><p>{stock.origin} · {stock.dateLabel}</p><p>{stock.allergens}</p></div>
-    </div>
-    <div className={styles.fieldGrid}>
-      <label className={styles.field}>Quantity ({stock.unit})
-        <input key={stockId} name="quantity" type="number" min={stock.unit === "kg" ? "0.1" : "1"} step={stock.unit === "kg" ? "0.1" : "1"} max={remaining} required placeholder="Enter quantity" aria-describedby="offer-stock-balance" />
-        <span className={styles.fieldHint} id="offer-stock-balance">{formatQuantity(remaining, stock.unit)} available in demo stock</span>
-      </label>
-      <label className={styles.field}>Who can claim?
-        <select name="audience" defaultValue="everyone">{Object.entries(audienceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-      </label>
-    </div>
-    <fieldset className={styles.modeField}>
-      <legend>Offer type</legend>
-      <div className={styles.modeChoices}>
-        <label><input type="radio" name="mode" value="donation" checked={mode === "donation"} onChange={() => { setMode("donation"); setError(""); }} /><span><strong>Donation</strong><small>Free to collect</small></span></label>
-        <label><input type="radio" name="mode" value="sale" checked={mode === "sale"} onChange={() => { setMode("sale"); setError(""); }} /><span><strong>Discounted sale</strong><small>Set a price per {priceUnit(stock.unit)}</small></span></label>
-      </div>
-    </fieldset>
-    {mode === "sale" && <label className={styles.field}>Price per {priceUnit(stock.unit)} (£)
-      <input name="price" type="number" min="0.01" max="10000" step="0.01" placeholder="e.g. 1.50" required />
-      <span className={styles.fieldHint}>Sample pricing only. No payments are taken.</span>
-    </label>}
-    <fieldset className={styles.collectionFields}>
-      <legend>Collection window</legend>
-      <div className={styles.timeGrid}>
-        <label className={styles.field}>Day<select key={stockId} name="day" defaultValue="today"><option value="today">Today (demo)</option>{stock.latestCollectionDay === "tomorrow" && <option value="tomorrow">Tomorrow (demo)</option>}</select></label>
-        <label className={styles.field}>From<input name="start" type="time" required defaultValue="14:00" /></label>
-        <label className={styles.field}>Until<input name="end" type="time" required defaultValue="17:00" /></label>
-      </div>
-      <p className={styles.fieldHint}>Sample UK schedule. Collection is at the location shown above.</p>
-    </fieldset>
-    <label className={styles.field}>Collection notes <span className={styles.optional}>(optional)</span><textarea name="notes" rows={2} maxLength={300} placeholder="Packaging, collection point or transport instructions…" /></label>
-    <p className={styles.formNotice}><Info size={16} aria-hidden="true" /><span>This creates a local demo offer. Nothing is published, reserved in real inventory or sent to recipients.</span></p>
+    <p className={styles.formIntro}>Choose stock planned for redistribution and arrange its collection.</p>
+    <div className={styles.candidateSearch}><label className={styles.field}>Find a planned batch<input type="search" value={query} maxLength={150} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void search(); } }} placeholder="Product or batch" disabled={pending} /></label><Button type="button" variant="outline" onClick={() => void search()} disabled={pending || searching}><Search size={16} aria-hidden="true" />{searching ? "Loading…" : "Search"}</Button></div>
+    {result.pages > 1 && <div className={styles.candidatePages}><Button type="button" variant="outline" disabled={pending || searching || result.page === 1} onClick={() => void search(result.page - 1)}>Previous</Button><span>Page {result.page} of {result.pages}</span><Button type="button" variant="outline" disabled={pending || searching || result.page === result.pages} onClick={() => void search(result.page + 1)}>Next</Button></div>}
+    <label className={styles.field}>Planned product / batch<select value={planId} onChange={(event) => { setPlanId(event.target.value); setError(""); }} disabled={pending || searching || !result.items.length}>
+      {!result.items.length && <option value="">No redistribution plans found</option>}
+      {result.items.map((item) => <option key={item.plan.id} value={item.plan.id}>{item.name} · {item.batchLabel} · {stockQuantity(item.available, item.unit)}{item.blocked ? " · Needs attention" : " available"}</option>)}
+    </select></label>
+    {stock ? <>
+      <div className={styles.stockPreview}><span className={styles.itemIcon}><Package size={21} aria-hidden="true" /></span><div><strong>{stock.name}</strong><p>Batch {stock.batchLabel} · {stock.dateType === "USE_BY" ? "Use-by" : "Best-before"} {stockDate(stock.printedDate, result.timeZone)}</p><p>{stock.allergens}</p><div className={styles.productPlan}><StockActionSummary plan={stock.plan} unit={stock.unit} timeZone={result.timeZone} /></div></div></div>
+      {stock.blocked && <p className={styles.formError}>{stock.blocked} <Link href={`/expiry-management?${new URLSearchParams({ q: stock.batchCode })}`}>Review plan →</Link></p>}
+      <fieldset className={styles.offerFields} disabled={pending || searching || Boolean(stock.blocked)} key={stock.plan.id}>
+        <div className={styles.fieldGrid}>
+          <label className={styles.field}>Quantity ({unit.label})<input name="quantity" type="number" min={increment} step={increment} max={available} defaultValue={suggested} required /><span className={styles.fieldHint}>{stockQuantity(stock.available, stock.unit)} available for offers{stock.quantityPerContainer ? ` · Whole ${stockQuantity(stock.quantityPerContainer, stock.unit)} containers` : ""}</span></label>
+          <label className={styles.field}>Available to<select name="audience" defaultValue="EVERYONE">{Object.entries(audienceLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        </div>
+        <fieldset className={styles.modeField}><legend>Offer type</legend><div className={styles.modeChoices}>
+          <label><input type="radio" name="mode" checked={mode === "DONATION"} onChange={() => setMode("DONATION")} /><span><strong>Donation</strong><small>Free to collect</small></span></label>
+          <label><input type="radio" name="mode" checked={mode === "SALE"} onChange={() => setMode("SALE")} /><span><strong>Discounted sale</strong><small>Price per {unit.label}</small></span></label>
+        </div></fieldset>
+        {mode === "SALE" && <label className={styles.field}>Price per {unit.label} ({result.currency})<input name="price" type="number" min="0.01" max="10000" step="0.01" required placeholder="e.g. 1.50" /></label>}
+        <fieldset className={styles.collectionFields}><legend>Collection window ({result.timeZone})</legend><div className={styles.fieldGrid}>
+          <label className={styles.field}>From<input name="collectionStart" type="datetime-local" required defaultValue={local(new Date(start).toISOString())} /></label>
+          <label className={styles.field}>Until<input name="collectionEnd" type="datetime-local" required defaultValue={local(new Date(Math.min(start + 3_600_000, Date.parse(stock.plan.dueAt))).toISOString())} /></label>
+        </div><p className={styles.fieldHint}>Collect by {stockDate(stock.plan.dueAt, result.timeZone, true)} at the supplying restaurant.</p></fieldset>
+        <label className={styles.field}>Collection notes<textarea name="notes" rows={2} maxLength={1000} defaultValue={stock.plan.notes} placeholder="Collection point, packaging or transport instructions…" /></label>
+      </fieldset>
+      <p className={styles.formNotice}>This saves an offer for your restaurant. Arrange the recipient and collection; stock stays recorded until handover is recorded separately.</p>
+    </> : <p className={styles.formIntro}>Plan a redistribution action in <Link href="/expiry-management">Expiry Management</Link> to make stock available here.</p>}
     {error && <p className={styles.formError} role="alert">{error}</p>}
-    <div className={styles.formActions}><Button type="button" variant="outline" onClick={onCancel}>Cancel</Button><Button type="submit" disabled={remaining === 0}>Create demo offer<ArrowRight size={16} aria-hidden="true" /></Button></div>
+    <div className={styles.formActions}><Button type="button" variant="outline" onClick={onCancel} disabled={pending}>Cancel</Button><Button type="submit" disabled={pending || searching || !stock || Boolean(stock.blocked)}>{pending ? "Creating…" : "Create offer"}<ArrowRight size={16} aria-hidden="true" /></Button></div>
   </form>;
 }

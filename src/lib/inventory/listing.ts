@@ -1,6 +1,7 @@
 import { Decimal } from "./quantities";
 import { formatMoney } from "@/lib/dashboard/format";
 import type { ProductDraft, Unit } from "./types";
+import type { ActionView } from "@/lib/expiry/actions";
 
 export const inventoryFilters = [
   { value: "all", label: "All batches" },
@@ -68,6 +69,7 @@ export function recordedProduct(value: unknown): Partial<ProductDraft> {
 }
 
 export type InventoryItem = {
+  action: ActionView | null;
   id: string; productId: string; code: string; name: string; brand: string | null; category: string | null;
   manufacturerBatchNumber: string | null; missingBatchReason: string | null;
   trackingMode: "PACKAGED" | "BULK"; unit: Unit; quantityQuality: "VERIFIED" | "ESTIMATED";

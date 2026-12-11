@@ -6,6 +6,7 @@ import { locationContext, type InventoryContext } from "./context";
 import { Decimal } from "./quantities";
 import { InventoryError } from "./errors";
 import { expiryWindowEnd } from "./expiry";
+import { batchActionPlans } from "@/lib/expiry/plan-summaries";
 
 type SummaryRow = {
   id: string; productId: string; quantityQuality: "VERIFIED" | "ESTIMATED";
@@ -106,5 +107,6 @@ export async function getBatch(context: InventoryContext, id: string, request: R
     getDb().inventoryContainer.findMany({ where: { batchId: batch.id, organisationId: context.organisationId, restaurantLocationId: context.locationId, ...cursorFilter }, orderBy: { id: "asc" }, take: 101 }),
     getDb().stockMovement.findMany({ where: { batchId: batch.id, organisationId: context.organisationId, restaurantLocationId: context.locationId }, orderBy: [{ occurredAt: "desc" }, { id: "desc" }], take: 100 }),
   ]);
-  return { batch, containers: { items: containers.slice(0, 100), nextCursor: containers.length > 100 ? containers[99].id : null }, movements: { items: movements, limited: movements.length === 100 } };
+  const { plans } = await batchActionPlans(context, [batch.id]);
+  return { batch: { ...batch, action: plans.get(batch.id) ?? null }, containers: { items: containers.slice(0, 100), nextCursor: containers.length > 100 ? containers[99].id : null }, movements: { items: movements, limited: movements.length === 100 } };
 }

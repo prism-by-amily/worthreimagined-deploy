@@ -17,6 +17,9 @@
 .containerCard { margin-top: 32px; padding: 28px; border: 1px solid var(--border); border-radius: 18px; background: var(--primary-foreground); }
 .containerCard h1 { margin: 8px 0 12px; font-size: 28px; font-weight: 700; overflow-wrap: anywhere; }
 .containerCard p { line-height: 1.7; }
+.planScope { margin-top: 8px; color: var(--muted-foreground); font-size: 11px; }
+.batchPlan { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 20px; }
+.batchPlan > a { color: var(--primary); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; }
 .eyebrow { color: var(--muted-foreground); font-size: 14px; }
 .containerExpiry { margin-top: 20px; font-weight: 700; }
 .containerDetails { display: grid; gap: 18px; margin: 24px 0; }

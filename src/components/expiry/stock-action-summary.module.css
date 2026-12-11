@@ -1,0 +1,13 @@
+.summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; width: fit-content; min-width: 0; max-width: 100%; padding: 8px 10px; border: 1px solid #cbded1; border-left: 3px solid #527c60; border-radius: 8px; background: #f0f6f1; color: #285039; text-align: left; overflow-wrap: anywhere; }
+.summary[data-kind="REDISTRIBUTE"] { border-color: #bdd8c6; border-left-color: #32724d; background: #e7f2ea; box-shadow: 0 2px 8px #183d2508; }
+.title { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 650; line-height: 1.4; }
+.title > svg, .due > svg { flex-shrink: 0; }
+.status { display: inline-flex; align-items: center; align-self: center; gap: 4px; justify-self: end; padding: 2px 5px; border: 1px solid #e5d5b2; border-radius: 4px; background: #fff6df; color: #79561d; font-size: 9px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
+.status::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.due { display: flex; grid-column: 1 / -1; align-items: flex-start; gap: 5px; color: #3f6150; font-size: 10px; line-height: 1.5; }
+.due > svg { margin-top: 2px; }
+.due time { font-weight: 600; }
+.summary[data-status="IN_PROGRESS"] .status { border-color: #c5dce3; background: #eaf4f7; color: #345d70; }
+.summary[data-status="COMPLETED"] .status { border-color: #bcd8c3; background: #dceee1; color: #2c603c; }
+.summary[data-status="CANCELLED"] { border-color: #dce1dc; border-left-color: #8b978d; background: #f2f4f2; color: #5f6b62; box-shadow: none; }
+.summary[data-status="CANCELLED"] .status { border-color: #d5dcd5; background: #e9ede9; color: #59675d; }

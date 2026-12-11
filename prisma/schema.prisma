@@ -305,6 +305,7 @@ model InventoryBatch {
   quarantineStorage StorageLocation? @relation("BatchQuarantineStorage", fields: [quarantineStorageLocationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
   containers InventoryContainer[]
   movements StockMovement[]
+  expiryAction ExpiryActionPlan?
 
   @@unique([id, organisationId, restaurantLocationId], map: "batch_scope_key")
   @@unique([id, organisationId, restaurantLocationId, unit], map: "batch_scope_unit_key")
@@ -374,4 +375,118 @@ model StockRegistrationRequest {
   @@unique([receiptId, organisationId, restaurantLocationId], map: "registration_receipt_scope_key")
   @@unique([organisationId, restaurantLocationId, key])
   @@map("stock_registration_requests")
+}
+
+enum ExpiryActionKind {
+  USE_FIRST
+  REDISTRIBUTE
+  TRANSFER
+  PREPARE
+  FREEZE
+  REVIEW
+  DISPOSE
+}
+
+enum ExpiryActionStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model ExpiryActionPlan {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  batchId String @unique @map("batch_id") @db.Uuid
+  unit MeasurementUnit
+  kind ExpiryActionKind
+  status ExpiryActionStatus @default(PLANNED)
+  quantity Decimal @db.Decimal(20,6)
+  dueAt DateTime @map("due_at") @db.Timestamptz(3)
+  notes String @db.VarChar(1000)
+  revision Int @default(1)
+  createdBy String @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  batch InventoryBatch @relation(fields: [batchId, organisationId, restaurantLocationId, unit], references: [id, organisationId, restaurantLocationId, unit], onDelete: Restrict)
+  events ExpiryActionEvent[]
+  offers RedistributionOffer[]
+
+  @@unique([id, organisationId, restaurantLocationId])
+  @@index([organisationId, restaurantLocationId, kind, status, dueAt])
+  @@unique([batchId, organisationId, restaurantLocationId, unit])
+  @@unique([id, batchId, organisationId, restaurantLocationId, unit], map: "expiry_plan_offer_scope_key")
+  @@map("expiry_action_plans")
+}
+
+enum RedistributionOfferMode {
+  DONATION
+  SALE
+}
+
+enum RedistributionOfferAudience {
+  EVERYONE
+  ORGANISATIONS
+  INDIVIDUALS
+}
+
+enum RedistributionOfferStatus {
+  AVAILABLE
+  CANCELLED
+}
+
+model RedistributionOffer {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  planId String @map("plan_id") @db.Uuid
+  planRevision Int @map("plan_revision")
+  unit MeasurementUnit
+  quantity Decimal @db.Decimal(20,6)
+  mode RedistributionOfferMode
+  audience RedistributionOfferAudience
+  priceMinor Int @map("price_minor")
+  currency String @db.Char(3)
+  collectionStart DateTime @map("collection_start") @db.Timestamptz(3)
+  collectionEnd DateTime @map("collection_end") @db.Timestamptz(3)
+  notes String @db.VarChar(1000)
+  status RedistributionOfferStatus @default(AVAILABLE)
+  requestKey String @map("request_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.Char(64)
+  createdBy String @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  cancelledBy String? @map("cancelled_by")
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  deletedBy String? @map("deleted_by")
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  plan ExpiryActionPlan @relation(fields: [planId, batchId, organisationId, restaurantLocationId, unit], references: [id, batchId, organisationId, restaurantLocationId, unit], onDelete: Restrict)
+
+  @@unique([organisationId, restaurantLocationId, requestKey], map: "redistribution_offer_request_key")
+  @@index([organisationId, restaurantLocationId, createdAt, id], map: "redistribution_offer_location_idx")
+  @@index([batchId, status, collectionEnd], map: "redistribution_offer_allocation_idx")
+  @@map("redistribution_offers")
+}
+
+model ExpiryActionEvent {
+  id String @id @default(uuid()) @db.Uuid
+  planId String @map("plan_id") @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  requestKey String @map("request_key") @db.VarChar(100)
+  payloadHash String @map("payload_hash") @db.Char(64)
+  revision Int
+  kind ExpiryActionKind
+  status ExpiryActionStatus
+  quantity Decimal @db.Decimal(20,6)
+  dueAt DateTime @map("due_at") @db.Timestamptz(3)
+  notes String @db.VarChar(1000)
+  recordedBy String @map("recorded_by")
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  plan ExpiryActionPlan @relation(fields: [planId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+
+  @@unique([planId, revision])
+  @@unique([organisationId, restaurantLocationId, requestKey])
+  @@map("expiry_action_events")
 }

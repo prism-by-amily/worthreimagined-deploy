@@ -1,119 +1,114 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Check, CheckCheck, ChefHat, ChevronRight, CircleCheck, Clock3, FlaskConical, HandHeart, MapPin, Package, Plus, Search, ShoppingBag, SlidersHorizontal, Users, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { ArrowUpRight, CalendarClock, ChevronRight, CircleCheck, Clock3, HandHeart, MapPin, Package, Plus, Search, ShoppingBag, Trash2, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { audienceLabels, demoOffers, demoStock, formatPrice, formatQuantity, priceUnit, statusLabels, type DemoOffer, type OfferKind, type OfferMode, type OfferStatus } from "@/lib/redistribution/demo-data";
+import { StockActionSummary } from "@/components/expiry/stock-action-summary";
+import { ExpiryRefresh } from "@/components/expiry/expiry-refresh";
+import { expiryDates } from "@/lib/expiry/presentation";
+import { inventoryRequest, messageFor } from "@/components/inventory/client-api";
+import { stockDate, stockQuantity } from "@/lib/inventory/listing";
+import { audienceLabels, offerHref, offerStatuses, offerUnit, type CandidateListing, type OfferListing, type OfferView } from "@/lib/redistribution/offers";
 import { CreateOfferForm } from "./create-offer-form";
 import styles from "./redistribution.module.css";
 
-const statusFilters = ["all", "available", "awaiting", "collected"] as const;
-
-function collectionLabel(offer: DemoOffer) {
-  return `${offer.day === "today" ? "Today" : "Tomorrow"}, ${offer.start}–${offer.end}`;
-}
-
-export function RedistributionWorkspace() {
-  const [offers, setOffers] = useState<DemoOffer[]>(() => demoOffers.map((offer) => ({ ...offer })));
-  const [status, setStatus] = useState<"all" | OfferStatus>("all");
-  const [kind, setKind] = useState<"all" | OfferKind>("all");
-  const [mode, setMode] = useState<"all" | OfferMode>("all");
-  const [search, setSearch] = useState("");
+export function RedistributionWorkspace({ listing }: { listing: OfferListing }) {
+  const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
-  const [selected, setSelected] = useState<DemoOffer | null>(null);
+  const [candidates, setCandidates] = useState<CandidateListing | null>(null);
+  const [initialPlanId, setInitialPlanId] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [selected, setSelected] = useState<OfferView | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletedOffer, setDeletedOffer] = useState<OfferView | null>(null);
+  const [deletionAction, setDeletionAction] = useState<"delete" | "restore" | null>(null);
+  const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
-  const counts = {
-    all: offers.length,
-    available: offers.filter((offer) => offer.status === "available").length,
-    awaiting: offers.filter((offer) => offer.status === "awaiting").length,
-    collected: offers.filter((offer) => offer.status === "collected").length,
-  };
-  const query = search.trim().toLocaleLowerCase("en-GB");
-  const filtered = offers.filter((offer) => {
-    const stock = demoStock.find((item) => item.id === offer.stockId)!;
-    return (status === "all" || offer.status === status)
-      && (kind === "all" || stock.kind === kind)
-      && (mode === "all" || offer.mode === mode)
-      && (!query || `${stock.name} ${stock.origin} ${stock.location} ${offer.id} ${offer.recipient ?? ""}`.toLocaleLowerCase("en-GB").includes(query));
-  });
-  const hasFilters = status !== "all" || kind !== "all" || mode !== "all" || search !== "";
-  const selectedStock = selected ? demoStock.find((item) => item.id === selected.stockId)! : null;
+  const generation = useRef(0);
+  const busy = useRef(false);
+  const { items, counts, search, timeZone } = listing;
+  const total = Object.entries(counts).reduce((sum, [status, value]) => status === "DELETED" ? sum : sum + value, 0);
+  const filtered = Boolean(search.q || search.status !== "all" || search.mode !== "all");
+  const upcomingDeadlines = items.flatMap((row) => [row.collectionEnd, row.stock.plan.dueAt, row.stock.printedDeadlineAt]).filter((value): value is string => value !== null && Date.parse(value) > Date.parse(listing.asOf));
+  const refreshAt = new Date(Math.min(Date.parse(expiryDates(listing.asOf, timeZone).refreshAt), ...upcomingDeadlines.map((value) => Date.parse(value)))).toISOString();
+  const money = (row: OfferView) => new Intl.NumberFormat("en-GB", { style: "currency", currency: row.currency }).format(row.priceMinor / 100);
+  const collection = (row: OfferView) => row.collectionStart && row.collectionEnd ? `${stockDate(row.collectionStart, timeZone, true)} – ${stockDate(row.collectionEnd, timeZone, true)}` : `Plan due ${stockDate(row.stock.plan.dueAt, timeZone, true)}`;
 
-  function clearFilters() { setStatus("all"); setKind("all"); setMode("all"); setSearch(""); }
-  function createOffer(offer: DemoOffer) {
-    setOffers((current) => [offer, ...current]);
-    setCreateOpen(false);
-    clearFilters();
-    setAnnouncement(`${demoStock.find((stock) => stock.id === offer.stockId)!.name}: demo offer ${offer.id} created.`);
+  async function openCreate(planId?: string) {
+    const current = ++generation.current;
+    setCreateOpen(true); setInitialPlanId(planId); setCandidates(null); setError(""); setLoading(true);
+    try {
+      const [result, selectedPlan] = await Promise.all([
+        inventoryRequest<CandidateListing>("/api/redistribution/candidates"),
+        planId ? inventoryRequest<CandidateListing>(`/api/redistribution/candidates?planId=${encodeURIComponent(planId)}`) : Promise.resolve(null),
+      ]);
+      if (result.locationId !== listing.locationId) throw new Error("The restaurant changed. Refresh and reopen Create offer.");
+      if (selectedPlan?.items[0] && !result.items.some((stock) => stock.plan.id === planId)) result.items.unshift(selectedPlan.items[0]);
+      if (current === generation.current) setCandidates(result);
+    } catch (cause) { if (current === generation.current) setError(messageFor(cause)); }
+    finally { if (current === generation.current) setLoading(false); }
   }
-
+  async function cancel() {
+    if (!selected || busy.current) return;
+    busy.current = true; setPending(true); setError("");
+    try {
+      await inventoryRequest(`/api/redistribution/offers/${selected.id}/cancel`, { method: "POST", body: JSON.stringify({ expectedLocationId: listing.locationId }) });
+      setSelected(null); setDeletedOffer(null); setAnnouncement("Offer cancelled. Its allocation has been released."); router.refresh();
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { busy.current = false; setPending(false); }
+  }
+  function askToDelete(offer: OfferView) {
+    setSelected(offer); setConfirmDelete(true); setError("");
+  }
+  async function changeDeletion(action: "delete" | "restore", offer: OfferView) {
+    if (busy.current) return;
+    busy.current = true; setPending(true); setDeletionAction(action); setError("");
+    try {
+      await inventoryRequest(`/api/redistribution/offers/${offer.id}${action === "restore" ? "/restore" : ""}`, { method: action === "delete" ? "DELETE" : "POST", body: JSON.stringify({ expectedLocationId: listing.locationId }) });
+      setSelected(null); setConfirmDelete(false); setDeletedOffer(action === "delete" ? offer : null);
+      setAnnouncement(action === "delete" ? "Offer deleted. Its allocation has been released." : "Offer restored."); router.refresh();
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { busy.current = false; setPending(false); setDeletionAction(null); }
+  }
   return <div className={styles.workspace}>
-    <div className={styles.heading}>
-      <div className="app-page-heading"><span className="app-eyebrow">A little surplus. A new possibility.</span><h1>Redistribution</h1><p>Give good food its next purpose.</p></div>
-      <Button type="button" className={styles.createButton} onClick={() => setCreateOpen(true)} aria-haspopup="dialog" aria-controls="create-demo-offer"><Plus size={18} aria-hidden="true" />Create offer</Button>
-    </div>
-
-    <div className={styles.demoBanner}><span className={styles.demoBadge}><FlaskConical size={14} aria-hidden="true" />Demo data</span><p>Sample stock and locations. Predictions are not connected, and changes reset when you leave or reload.</p></div>
-
-    <section aria-label="Demo offer summary" className={styles.summary}>
-      <article className={styles.summaryCard}><div><span className={styles.summaryLabel}>Available offers</span><strong>{counts.available.toString().padStart(2, "0")}</strong><p>Ready for a new home</p></div><span className={styles.summaryIcon}><ArrowUpRight size={23} aria-hidden="true" /></span></article>
-      <article className={styles.summaryCard}><div><span className={styles.summaryLabel}>Awaiting collection</span><strong>{counts.awaiting.toString().padStart(2, "0")}</strong><p>Reserved by demo recipients</p></div><span className={styles.summaryIcon} data-tone="amber"><Clock3 size={22} aria-hidden="true" /></span></article>
-      <article className={styles.summaryCard}><div><span className={styles.summaryLabel}>Completed collections</span><strong>{counts.collected.toString().padStart(2, "0")}</strong><p>Sample handovers completed</p></div><span className={styles.summaryIcon} data-tone="blue"><CheckCheck size={23} aria-hidden="true" /></span></article>
+    <div className={styles.heading}><div className="app-page-heading"><span className="app-eyebrow">A little surplus. A new possibility.</span><h1>Redistribution</h1><p>Give good food its next purpose.</p></div><div className={styles.headerActions}><ExpiryRefresh asOf={listing.asOf} refreshAt={refreshAt} />{listing.canManage && <Button type="button" className={styles.createButton} onClick={() => void openCreate()} aria-haspopup="dialog" aria-controls="create-offer"><Plus size={18} aria-hidden="true" />Create offer</Button>}</div></div>
+    <section aria-label="Redistribution summary" className={styles.summary}>
+      <Link href={offerHref(search, { status: "PLANNED", mode: "all" })} className={styles.summaryCard}><div><span className={styles.summaryLabel}>Planned for redistribution</span><strong>{counts.PLANNED}</strong><p>Choose a batch to create its offer</p></div><span className={styles.summaryIcon}><CalendarClock size={23} aria-hidden="true" /></span></Link>
+      <Link href={offerHref(search, { status: "AVAILABLE" })} className={styles.summaryCard}><div><span className={styles.summaryLabel}>Available offers</span><strong>{counts.AVAILABLE}</strong><p>Ready to arrange collection</p></div><span className={styles.summaryIcon}><ArrowUpRight size={23} aria-hidden="true" /></span></Link>
+      <div className={styles.summaryCard}><div><span className={styles.summaryLabel}>Needs attention</span><strong>{counts.NEEDS_REVIEW + counts.EXPIRED}</strong><p>Changed stock or collection windows</p></div><span className={styles.summaryIcon} data-tone="amber"><Clock3 size={22} aria-hidden="true" /></span></div>
     </section>
-
     <section className={styles.offersSection} aria-labelledby="offers-heading">
-      <div className={styles.sectionHeading}><div><h2 id="offers-heading">Your offers <span>{offers.length}</span></h2><p>Products to share. Meals made with care.</p></div><span className={styles.scopeLabel}><MapPin size={14} aria-hidden="true" />All demo locations</span></div>
-      <div className={styles.statusFilters} role="group" aria-label="Filter offers by status">
-        {statusFilters.map((value) => <button type="button" key={value} aria-pressed={status === value} onClick={() => setStatus(value)}>{value === "all" ? "All offers" : statusLabels[value]}<span>{counts[value]}</span></button>)}
-      </div>
-      <div className={styles.toolbar}>
-        <label className={styles.search}><Search size={18} aria-hidden="true" /><span className="sr-only">Search demo offers</span><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search food, location or recipient…" /></label>
-        <div className={styles.filterControls}><SlidersHorizontal size={16} aria-hidden="true" /><label><span className="sr-only">Filter by food type</span><select value={kind} onChange={(event) => setKind(event.target.value as "all" | OfferKind)}><option value="all">All food types</option><option value="product">Products</option><option value="meal">Prepared meals</option></select></label><label><span className="sr-only">Filter by offer type</span><select value={mode} onChange={(event) => setMode(event.target.value as "all" | OfferMode)}><option value="all">All offer types</option><option value="donation">Donations</option><option value="sale">Discounted sales</option></select></label></div>
-      </div>
-      <div className={styles.resultsLine}><p role="status">Showing {filtered.length} of {offers.length} demo offers</p>{hasFilters && <button type="button" onClick={clearFilters}><X size={13} aria-hidden="true" />Clear filters</button>}</div>
-      <div className={styles.announcement} role="status">{announcement && <><CircleCheck size={17} aria-hidden="true" /><span>{announcement}</span><button type="button" aria-label="Dismiss offer confirmation" onClick={() => setAnnouncement("")}><X size={16} aria-hidden="true" /></button></>}</div>
-
-      {filtered.length ? <div className={styles.tableWrap}><table className={styles.table}>
-        <caption className="sr-only">Demo redistribution offers with quantities, pricing, collection windows and status</caption>
-        <thead><tr><th scope="col">Product or meal</th><th scope="col">Quantity</th><th scope="col">Offer</th><th scope="col">Collection</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Details</span></th></tr></thead>
-        <tbody>{filtered.map((offer) => {
-          const stock = demoStock.find((item) => item.id === offer.stockId)!;
-          const FoodIcon = stock.kind === "meal" ? ChefHat : Package;
-          return <tr key={offer.id}>
-            <th scope="row"><div className={styles.foodCell}><span className={styles.itemIcon} data-kind={stock.kind}><FoodIcon size={21} strokeWidth={1.6} aria-hidden="true" /></span><div><strong>{stock.name}</strong><span>{stock.kind === "meal" ? `Prepared meal · ${stock.origin}` : "Product · Original packaging / produce"}</span></div></div></th>
-            <td data-label="Quantity"><strong className={styles.quantity}>{formatQuantity(offer.quantity, stock.unit)}</strong><span className={styles.cellNote}>{stock.dateLabel}</span></td>
-            <td data-label="Offer"><span className={styles.offerMode} data-mode={offer.mode}>{offer.mode === "donation" ? <HandHeart size={14} aria-hidden="true" /> : <ShoppingBag size={14} aria-hidden="true" />}{offer.mode === "donation" ? "Donation" : `${formatPrice(offer.pricePence)} / ${priceUnit(stock.unit)}`}</span><span className={styles.cellNote}>{offer.mode === "donation" ? "Free to collect" : "Discounted sale"}</span></td>
-            <td data-label="Collection"><strong className={styles.collection}>{collectionLabel(offer)}</strong><span className={styles.cellNote}>{stock.location}</span></td>
-            <td data-label="Status"><span className={styles.statusBadge} data-status={offer.status}><span />{statusLabels[offer.status]}</span>{offer.recipient && <span className={styles.cellNote}>{offer.recipient}</span>}</td>
-            <td className={styles.viewCell}><button type="button" className={styles.viewButton} aria-label={`View ${stock.name} offer ${offer.id}`} aria-haspopup="dialog" aria-controls="demo-offer-details" onClick={() => setSelected(offer)}><span>View</span><ChevronRight size={16} aria-hidden="true" /></button></td>
-          </tr>;
-        })}</tbody>
-      </table></div> : <div className={styles.empty}><Search size={28} strokeWidth={1.5} aria-hidden="true" /><h3>No offers match your filters</h3><p>Try a different search or clear your filters to see all sample offers.</p><Button type="button" variant="outline" onClick={clearFilters}>Clear filters</Button></div>}
-      <div className={styles.listFooter}><span><Users size={15} aria-hidden="true" />For organisations and individuals</span><span><ArrowDownLeft size={15} aria-hidden="true" />Collection from the supplying location</span></div>
+      <div className={styles.sectionHeading}><div><h2 id="offers-heading">Your offers <span>{search.status === "DELETED" ? counts.DELETED : total}</span></h2><p>Planned batches and saved offers, together.</p></div><span className={styles.scopeLabel}><MapPin size={14} aria-hidden="true" />{listing.locationName}</span></div>
+      <nav className={styles.statusFilters} aria-label="Filter offers by status"><Link href={offerHref(search, { status: "all" })} aria-current={search.status === "all" ? "page" : undefined}>All <span>{total}</span></Link>{Object.entries(offerStatuses).map(([value, label]) => <Link key={value} href={offerHref(search, { status: value as keyof typeof offerStatuses })} aria-current={search.status === value ? "page" : undefined}>{label}<span>{counts[value as keyof typeof offerStatuses]}</span></Link>)}</nav>
+      <form action="/redistribution" method="get" className={styles.toolbar} key={`${search.q}-${search.status}-${search.mode}`}>
+        {search.status !== "all" && <input type="hidden" name="status" value={search.status} />}
+        <label className={styles.search}><Search size={18} aria-hidden="true" /><span className="sr-only">Search offers by product or batch</span><input type="search" name="q" maxLength={150} defaultValue={search.q} placeholder="Search products or batches…" /></label>
+        <label className={styles.filterControls}><span className="sr-only">Offer type</span><select name="mode" defaultValue={search.mode}><option value="all">All offer types</option><option value="DONATION">Donations</option><option value="SALE">Discounted sales</option></select></label><Button variant="outline">Search</Button>
+      </form>
+      <div className={styles.resultsLine}><p role="status">{listing.total} {listing.total === 1 ? "result" : "results"}{listing.pages > 1 ? ` · Page ${search.page} of ${listing.pages}` : ""}</p>{filtered && <Link href="/redistribution">Clear filters</Link>}</div>
+      <div className={styles.announcement} role="status">{announcement && <><CircleCheck size={17} aria-hidden="true" /><span>{announcement}</span>{deletedOffer && <button type="button" className={styles.undoButton} disabled={pending} onClick={() => void changeDeletion("restore", deletedOffer)}><Undo2 size={15} aria-hidden="true" />{deletionAction === "restore" ? "Restoring…" : "Undo"}</button>}<button type="button" aria-label="Dismiss confirmation" onClick={() => setAnnouncement("")}><X size={16} aria-hidden="true" /></button></>}</div>
+      {error && !selected && !createOpen && <p className={styles.formError} role="alert">{error}</p>}
+      {items.length ? <div className={styles.tableWrap}><table className={styles.table}><caption className="sr-only">Redistribution plans and saved offers for this restaurant</caption><thead><tr><th scope="col">Product & batch</th><th scope="col">Quantity</th><th scope="col">Offer</th><th scope="col">Collection</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead><tbody>{items.map((row) => <tr key={`${row.source}-${row.id}`}>
+        <th scope="row"><div className={styles.foodCell}><span className={styles.itemIcon}><Package size={21} strokeWidth={1.6} aria-hidden="true" /></span><div><strong>{row.stock.name}</strong><span>Batch {row.stock.batchLabel}</span><div className={styles.productPlan}><StockActionSummary plan={row.stock.plan} unit={row.stock.unit} timeZone={timeZone} /></div></div></div></th>
+        <td data-label="Quantity"><strong className={styles.quantity}>{stockQuantity(row.quantity, row.stock.unit)}</strong><span className={styles.cellNote}>{row.source === "plan" ? "Remaining to offer" : "Allocated to this offer"}</span></td>
+        <td data-label="Offer">{row.mode ? <span className={styles.offerMode} data-mode={row.mode}>{row.mode === "DONATION" ? <HandHeart size={14} aria-hidden="true" /> : <ShoppingBag size={14} aria-hidden="true" />}{row.mode === "DONATION" ? "Donation" : `${money(row)} / ${offerUnit(row.stock.unit).label}`}</span> : <span className={styles.cellNote}>Choose offer details</span>}</td>
+        <td data-label="Collection"><span className={styles.collection}>{collection(row)}</span><span className={styles.cellNote}>{listing.locationName}</span></td>
+        <td data-label="Status"><span className={styles.statusBadge} data-status={row.status}><span />{offerStatuses[row.status]}</span>{row.source === "plan" && row.stock.blocked && <span className={styles.cellNote}>{row.stock.blocked}</span>}{row.status === "NEEDS_REVIEW" && <span className={styles.cellNote}>Check the current stock and action plan</span>}</td>
+        <td className={styles.viewCell}>{row.source === "plan" ? listing.canManage && !row.stock.blocked ? <Button type="button" variant="outline" className={styles.rowCreate} onClick={() => void openCreate(row.id)}>Create offer</Button> : <Link href={`/expiry-management?${new URLSearchParams({ q: row.stock.batchCode })}`}>Review plan →</Link> : <div className={styles.rowActions}><button type="button" className={styles.viewButton} disabled={pending} aria-label={`View ${row.stock.name} offer`} onClick={() => { setSelected(row); setConfirmDelete(false); setError(""); }}><span>View offer</span><ChevronRight size={16} aria-hidden="true" /></button>{listing.canManage && (row.status === "DELETED" ? <Button type="button" variant="outline" className={styles.rowCreate} disabled={pending} onClick={() => void changeDeletion("restore", row)}><Undo2 size={14} aria-hidden="true" />Restore</Button> : <Button type="button" variant="outline" className={styles.deleteButton} disabled={pending} aria-label={`Delete ${row.stock.name} offer`} onClick={() => askToDelete(row)}><Trash2 size={14} aria-hidden="true" />Delete</Button>)}</div>}</td>
+      </tr>)}</tbody></table></div> : <div className={styles.empty}><Package size={28} strokeWidth={1.5} aria-hidden="true" /><h3>{filtered ? "No matching offers" : "No redistribution plans yet"}</h3><p>{filtered ? "Try another search or clear your filters." : "Choose Plan redistribution for stock in Expiry Management. It will appear here ready to offer."}</p><Link href={filtered ? "/redistribution" : "/expiry-management"}>{filtered ? "Clear filters" : "Open Expiry Management →"}</Link></div>}
+      {listing.pages > 1 && <nav className={styles.planPages} aria-label="Offer pages">{search.page > 1 && <Link href={offerHref(search, { page: search.page - 1 })}>Previous</Link>}<span>Page {search.page} of {listing.pages}</span>{search.page < listing.pages && <Link href={offerHref(search, { page: search.page + 1 })}>Next</Link>}</nav>}
     </section>
-
-    <Dialog id="create-demo-offer" title="Create a demo offer" className={styles.offerDialog} open={createOpen} onClose={() => setCreateOpen(false)}>{createOpen && <CreateOfferForm offers={offers} onCreate={createOffer} onCancel={() => setCreateOpen(false)} />}</Dialog>
-    <Dialog id="demo-offer-details" title="Offer details" className={styles.offerDialog} open={selected !== null} onClose={() => setSelected(null)}>
-      {selected && selectedStock && <div className={styles.details}>
-        <span className={styles.demoBadge}><FlaskConical size={14} aria-hidden="true" />Demo offer · {selected.id}</span>
-        <h3>{selectedStock.name}</h3><p>{selectedStock.origin} · {selectedStock.kind === "meal" ? "Prepared meal" : "Product"}</p>
-        <dl className={styles.detailGrid}>
-          <div><dt>Quantity</dt><dd>{formatQuantity(selected.quantity, selectedStock.unit)}</dd></div>
-          <div><dt>Offer type</dt><dd>{selected.mode === "donation" ? "Donation · Free" : `${formatPrice(selected.pricePence)} per ${priceUnit(selectedStock.unit)}`}</dd></div>
-          <div><dt>Available to</dt><dd>{audienceLabels[selected.audience]}</dd></div>
-          <div><dt>Status</dt><dd>{statusLabels[selected.status]}</dd></div>
-          <div><dt>Collection window</dt><dd>{collectionLabel(selected)} (demo)</dd></div>
-          <div><dt>Collection location</dt><dd>{selectedStock.location}</dd></div>
-          <div><dt>Date information</dt><dd>{selectedStock.dateLabel}</dd></div>
-          <div><dt>Declared allergens</dt><dd>{selectedStock.allergens}</dd></div>
-          <div className={styles.detailFull}><dt>Storage & handling</dt><dd>{selectedStock.storage}</dd></div>
-          {selected.recipient && <div className={styles.detailFull}><dt>Demo recipient</dt><dd>{selected.recipient}</dd></div>}
-          {selected.notes && <div className={styles.detailFull}><dt>Collection notes</dt><dd>{selected.notes}</dd></div>}
-        </dl>
-        <p className={styles.formNotice}><Check size={16} aria-hidden="true" /><span>Sample information only. This offer has no real reservation, payment or collection.</span></p>
-        <div className={styles.formActions}><Button type="button" variant="outline" onClick={() => setSelected(null)}>Close details</Button></div>
-      </div>}
+    <Dialog id="create-offer" title="Create offer" className={styles.offerDialog} open={createOpen} onClose={() => { if (!pending) { generation.current++; setCreateOpen(false); } }}>
+      {loading ? <p className={styles.formIntro} role="status">Loading planned stock…</p> : candidates ? <CreateOfferForm initial={candidates} initialPlanId={initialPlanId} locationId={listing.locationId} onPending={setPending} onCancel={() => setCreateOpen(false)} onCreate={() => { setCreateOpen(false); setDeletedOffer(null); setAnnouncement("Offer created and saved."); router.push("/redistribution"); router.refresh(); }} /> : <><p className={styles.formError} role="alert">{error}</p><Button onClick={() => void openCreate(initialPlanId)}>Try again</Button></>}
+    </Dialog>
+    <Dialog id="offer-details" title={confirmDelete ? "Delete offer?" : "Offer details"} className={styles.offerDialog} open={selected !== null} onClose={() => { if (!pending) setSelected(null); }}>
+      {selected && (confirmDelete ? <div className={styles.details}><h3>{selected.stock.name}</h3><p>Batch {selected.stock.batchLabel} · {stockQuantity(selected.quantity, selected.stock.unit)}</p><p>This offer will move to Deleted and release its allocated quantity. You can restore it from the Deleted tab.</p>{error && <p className={styles.formError} role="alert">{error}</p>}<div className={styles.formActions}><Button type="button" variant="outline" disabled={pending} onClick={() => setSelected(null)}>Keep offer</Button><Button type="button" className={styles.confirmDeleteButton} disabled={pending} onClick={() => void changeDeletion("delete", selected)}><Trash2 size={16} aria-hidden="true" />{deletionAction === "delete" ? "Deleting…" : "Delete offer"}</Button></div></div> : <div className={styles.details}><span className={styles.statusBadge} data-status={selected.status}>{offerStatuses[selected.status]}</span><h3>{selected.stock.name}</h3><p>Batch {selected.stock.batchLabel} · {listing.locationName}</p><dl className={styles.detailGrid}>
+        <div><dt>Quantity</dt><dd>{stockQuantity(selected.quantity, selected.stock.unit)}</dd></div><div><dt>Offer</dt><dd>{selected.mode === "DONATION" ? "Donation · Free" : `${money(selected)} per ${offerUnit(selected.stock.unit).label}`}</dd></div><div><dt>Available to</dt><dd>{selected.audience && audienceLabels[selected.audience]}</dd></div><div><dt>Collection</dt><dd>{collection(selected)} ({timeZone})</dd></div><div><dt>Declared allergens</dt><dd>{selected.stock.allergens}</dd></div><div><dt>Storage</dt><dd>{selected.stock.storage}</dd></div><div className={styles.detailFull}><dt>Collection notes</dt><dd>{selected.notes || "None recorded"}</dd></div>
+      </dl><p className={styles.formNotice}>Arrange the recipient and collection directly. Cancelling or deleting releases this offer’s allocation. Stock and the action plan remain recorded separately.</p>{error && <p className={styles.formError} role="alert">{error}</p>}<div className={styles.formActions}>{listing.canManage && (selected.status === "DELETED" ? <Button type="button" variant="outline" disabled={pending} onClick={() => void changeDeletion("restore", selected)}><Undo2 size={16} aria-hidden="true" />{deletionAction === "restore" ? "Restoring…" : "Restore offer"}</Button> : <><Button type="button" variant="outline" className={styles.deleteButton} disabled={pending} onClick={() => askToDelete(selected)}><Trash2 size={16} aria-hidden="true" />Delete offer</Button>{selected.status !== "CANCELLED" && <Button type="button" variant="outline" disabled={pending} onClick={() => void cancel()}>{pending ? "Cancelling…" : "Cancel offer"}</Button>}</>)}<Button type="button" variant="outline" disabled={pending} onClick={() => setSelected(null)}>Close</Button></div></div>)}
     </Dialog>
   </div>;
 }
