@@ -1,12 +1,12 @@
 import "server-only";
-import { currentUser } from "@/lib/organisations";
+import { verifiedUser } from "@/lib/organisations";
 import { activeContext } from "@/lib/inventory/context";
 import { InventoryError, missingInventorySchema } from "@/lib/inventory/errors";
 import { inventoryOverview } from "@/lib/inventory/queries";
 import type { DashboardSummary } from "./types";
 
 export async function getDashboardSummary(): Promise<DashboardSummary | null> {
-  if (!(await currentUser())) return null;
+  if (!(await verifiedUser())) return null;
 
   try {
     const context = await activeContext();

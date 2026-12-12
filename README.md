@@ -513,3 +513,42 @@ importing a revised supplier export. CSV files and preview data are not persiste
 integration suite covers preview without writes, existing/new products, atomic
 packaged/bulk imports, duplicate/concurrent uploads, stale previews, delivery
 confirmation, permissions and restaurant isolation.
+
+### Required email verification
+
+The app requires an authenticated user with `emailVerified === true` before
+returning restaurant or organisation data. Existing unverified sessions are also
+blocked. Protected pages redirect to `/auth/verify-email`; API operations return
+403 with `fields.email: "EMAIL_NOT_VERIFIED"`. Session checks bypass Neon's
+cookie cache so a newly verified email takes effect immediately.
+
+The verification screen uses Neon's managed email OTP endpoints, supports resend
+with a 60-second UI cooldown (provider limits still apply), preserves the allowed
+container QR destination, and leaves verification and sign-out accessible before
+workspace access. It does not store passwords or codes in browser storage.
+
+Before production rollout, deploy the verification screen, test real email
+delivery and successful verification on a Preview branch, then enable the
+following configuration on the **matching production auth branch**:
+
+```sh
+neon neon-auth config email-password update \
+  --project-id YOUR_PROJECT_ID --branch YOUR_PRODUCTION_BRANCH_ID \
+  --require-email-verification true \
+  --email-verification-method otp \
+  --send-verification-email-on-sign-up true \
+  --send-verification-email-on-sign-in true \
+  --auto-sign-in-after-verification true
+```
+
+Do not mark existing users verified administratively to bypass this requirement.
+Existing unverified users must verify their own email. Neon's shared provider can deliver verification codes; custom SMTP is
+recommended for production delivery and higher sending limits. Keep
+Preview auth/database URLs together and separate from production. The isolated
+`dev-expiry-actions-20261211` branch has these verification settings enabled;
+production also has required verification, OTP delivery on sign-up/sign-in,
+and session revocation on password reset enabled. Deploy this verification
+screen before directing unverified users to the production workspace.
+
+Run `npm run test:auth` for direct API authorization regression tests, alongside
+`npm run lint`, `npm run typecheck`, `npm run test:inventory`, and `npm run build`.

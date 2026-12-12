@@ -1,14 +1,15 @@
-import { createOrganisation, currentUser, listOrganisations } from "@/lib/organisations";
+import { handle } from "@/lib/inventory/http";
+import { createOrganisation, verifiedUser, listOrganisations } from "@/lib/organisations";
 import { sameRequestOrigin } from "@/lib/request-origin";
 
-export async function GET() {
+export async function GET() { return handle(async () => {
   const memberships = await listOrganisations();
   if (!memberships) return Response.json({ error: "Unauthorized" }, { status: 401 });
   return Response.json({ memberships }, { headers: { "Cache-Control": "private, no-store" } });
-}
+}); }
 
-export async function POST(request: Request) {
-  if (!(await currentUser())) return Response.json({ error: "Unauthorized" }, { status: 401 });
+export async function POST(request: Request) { return handle(async () => {
+  if (!(await verifiedUser())) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (!sameRequestOrigin(request)) {
     return Response.json({ error: "Invalid origin" }, { status: 403 });
   }
@@ -19,4 +20,4 @@ export async function POST(request: Request) {
   }
   const result = await createOrganisation(body.name);
   return Response.json(result, { status: result.created ? 201 : 200, headers: { "Cache-Control": "no-store" } });
-}
+}); }

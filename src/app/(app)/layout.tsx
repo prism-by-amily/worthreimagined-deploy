@@ -10,6 +10,7 @@ async function AuthenticatedShell({ children }: { children: ReactNode }) {
   await connection();
   const user = await currentUser();
   if (!user) redirect("/auth/sign-in");
+  if (user.emailVerified !== true) redirect("/auth/verify-email");
   const bootstrap = await getInventoryBootstrap(user.id);
   // Pass display data only; never serialize credentials or the session object.
   return <AppShell user={{ name: user.name ?? null, email: user.email }} bootstrap={bootstrap}>{children}</AppShell>;

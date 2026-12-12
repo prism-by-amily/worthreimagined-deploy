@@ -16,7 +16,9 @@ async function DashboardStatistics() {
 
 export default async function DashboardPage() {
   await connection();
-  if (!(await currentUser())) redirect("/auth/sign-in");
+  const user = await currentUser();
+  if (!user) redirect("/auth/sign-in");
+  if (user.emailVerified !== true) redirect("/auth/verify-email");
   return <>
     <div className="app-page-heading"><h1>Dashboard</h1><p>Your inventory at a glance.</p></div>
     <Suspense fallback={<DashboardKpiSkeleton />}><DashboardStatistics /></Suspense>

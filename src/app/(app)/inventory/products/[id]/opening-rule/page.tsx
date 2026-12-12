@@ -17,6 +17,7 @@ async function load(id: string) {
   } catch (error) {
     if (error instanceof InventoryError) {
       if (error.status === 401) redirect("/auth/sign-in");
+      if (error.status === 403 && error.fields.email === "EMAIL_NOT_VERIFIED") redirect("/auth/verify-email");
       if (error.status === 409) redirect("/inventory");
       if ([404, 422].includes(error.status)) notFound();
     }

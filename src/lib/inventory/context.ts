@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { currentUser } from "@/lib/organisations";
+import { verifiedUser } from "@/lib/organisations";
 import { getDb } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { InventoryError, missingInventorySchema } from "./errors";
@@ -8,7 +8,7 @@ import type { InventoryBootstrap } from "./types";
 
 export const LOCATION_COOKIE = "worth_location";
 export async function requireInventoryUser() {
-  const user = await currentUser();
+  const user = await verifiedUser();
   if (!user) throw new InventoryError(401,"Sign in to continue.");
   return user;
 }
