@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isAuthApiError } from "@neon/auth/next";
 import { verificationContext } from "@/lib/auth/verification-context";
-import { authClient } from "@/lib/auth/client";
+import { authClient, getFreshSession } from "@/lib/auth/client";
 import { containerReturnTo } from "@/lib/inventory/container-labels";
 import { PrismLoader } from "@/components/prism-loader";
 
@@ -26,7 +26,7 @@ export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
     let active = true;
     let savedEmail = "";
     try { savedEmail = sessionStorage.getItem("worth_verification_email") ?? ""; } catch { /* Storage is optional. */ }
-    authClient.getSession({ query: { disableCookieCache: true } }).then(({ data }) => {
+    getFreshSession().then(({ data }) => {
       if (!active) return;
       const target = verificationContext(savedEmail, data?.user);
       if (target.verified) {
@@ -62,7 +62,7 @@ export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
         if (result.error) { setError("That code is invalid or expired. Try again or request a new code."); return; }
         try { sessionStorage.removeItem("worth_verification_email"); } catch { /* Storage is optional. */ }
         // Ask Neon for fresh state; don't trust the previously cached user flag.
-        const session = await authClient.getSession({ query: { disableCookieCache: true } });
+        const session = await getFreshSession();
         if (session.error) { setMessage("Email verified. Sign in to continue."); return; }
         if (verificationContext(email, session.data?.user).verified) {
           router.replace(destination ?? "/dashboard"); router.refresh();
