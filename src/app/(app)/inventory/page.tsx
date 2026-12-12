@@ -16,6 +16,7 @@ async function loadInventory(search: InventorySearch) {
     return { state: "ready" as const, listing, locationId: context.locationId };
   } catch (error) {
     if (error instanceof InventoryError && error.status === 401) redirect("/auth/sign-in");
+    if (error instanceof InventoryError && error.status === 403 && error.fields.email === "EMAIL_NOT_VERIFIED") redirect("/auth/verify-email");
     if (missingInventorySchema(error)) return { state: "unavailable" as const };
     if (error instanceof InventoryError && [404, 409].includes(error.status)) return { state: "unselected" as const };
     throw error;

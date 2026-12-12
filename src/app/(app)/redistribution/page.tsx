@@ -14,6 +14,7 @@ async function load(search: OfferSearch) {
     return { state: "ready" as const, listing: await listOffers(await activeContext(), search) };
   } catch (error) {
     if (error instanceof InventoryError && error.status === 401) redirect("/auth/sign-in");
+    if (error instanceof InventoryError && error.status === 403 && error.fields.email === "EMAIL_NOT_VERIFIED") redirect("/auth/verify-email");
     const unavailable = missingInventorySchema(error);
     if (!unavailable && !(error instanceof InventoryError && [404, 409].includes(error.status))) throw error;
     return { state: unavailable ? "unavailable" as const : "unselected" as const };

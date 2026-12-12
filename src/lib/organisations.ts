@@ -1,18 +1,30 @@
 import "server-only";
+import { cache } from "react";
 import { randomUUID } from "node:crypto";
 import { auth } from "@/lib/auth/server";
 import { getDb } from "@/lib/db";
+import { InventoryError } from "@/lib/inventory/errors";
 import { Prisma } from "@/generated/prisma/client";
 
-export async function currentUser() {
-  const { data, error } = await auth.getSession();
+export const currentUser = cache(async () => {
+  // Verification and revocation must use current provider state, not a cached
+  // user flag. React deduplicates this check within a server render.
+  const { data, error } = await auth.getSession({ query: { disableCookieCache: "true" } });
   if (error) throw new Error("Unable to check your session. Please try again.");
   return data?.user ?? null;
+});
+
+// Keep the raw session available to the verification screen. Data access must
+// use this guard so existing unverified sessions cannot bypass verification.
+export async function verifiedUser() {
+  const user = await currentUser();
+  if (user && user.emailVerified !== true) throw new InventoryError(403, "Verify your email before accessing your workspace.", { email: "EMAIL_NOT_VERIFIED" });
+  return user;
 }
 
 // Every data operation derives identity from the server-verified session.
 export async function listOrganisations() {
-  const user = await currentUser();
+  const user = await verifiedUser();
   if (!user) return null;
   return getDb().membership.findMany({
     where: { userId: user.id },
@@ -23,7 +35,7 @@ export async function listOrganisations() {
 }
 
 export async function findOrganisation(id: string) {
-  const user = await currentUser();
+  const user = await verifiedUser();
   if (!user) return null;
   return getDb().membership.findUnique({
     where: { organisationId_userId: { organisationId: id, userId: user.id } },
@@ -32,7 +44,7 @@ export async function findOrganisation(id: string) {
 }
 
 export async function createOrganisation(name: string) {
-  const user = await currentUser();
+  const user = await verifiedUser();
   if (!user) throw new Error("Sign in to create an organisation.");
   const trimmed = name.trim();
   if (trimmed.length < 2 || trimmed.length > 100) throw new Error("Use an organisation name between 2 and 100 characters.");

@@ -25,6 +25,11 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
   const [message, setMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
+  function openVerification(email: string) {
+    try { sessionStorage.setItem("worth_verification_email", email); } catch { /* Email can be entered again. */ }
+    startNavigation(() => { router.replace(authHref("verify-email")); router.refresh(); });
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -39,14 +44,19 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
           : mode === "forgot-password"
             ? await authClient.emailOtp.sendVerificationOtp({ email, type: "forget-password" })
             : await authClient.emailOtp.resetPassword({ email, password, otp: String(form.get("otp") ?? "").trim() });
-      if (result.error) { setError(result.error.message || "Please try again."); return; }
+      if (result.error) {
+        if (mode === "sign-in" && /email.*verif|verif.*email/i.test(result.error.message ?? "")) { openVerification(email); return; }
+        setError(result.error.message || "Please try again."); return;
+      }
       if (mode === "forgot-password") {
         setMessage("If this account exists, a reset code is on its way.");
       } else if (mode === "reset-password") {
         setMessage("Password updated. You can now sign in.");
       } else {
         const session = await authClient.getSession();
-        if (!session.data?.user) { setMessage("Account created. Please verify your email, then sign in."); return; }
+        if (session.error) { setError("Unable to check your session. Please try signing in again."); return; }
+        if ((mode === "sign-up" && !session.data?.user) || (session.data?.user && session.data.user.emailVerified !== true)) { openVerification(email); return; }
+        if (!session.data?.user) { setError("Please sign in to continue."); return; }
         startNavigation(() => {
           router.replace(destination ?? "/dashboard");
           router.refresh();
@@ -54,6 +64,7 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
       }
     } catch (cause) {
       // The SDK throws HTTP auth failures from its fetch adapter, including 401s.
+      if (mode === "sign-in" && isAuthApiError(cause) && /email.*verif|verif.*email/i.test(cause.message)) { openVerification(email); return; }
       setError(isAuthApiError(cause) ? cause.message : "We couldn’t connect. Check your connection and try again.");
     }
     finally { setPending(false); }
@@ -76,6 +87,7 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
       <p className="auth-switch">
         {mode === "sign-in" ? <>New here? <Link href={authHref("sign-up")}>Create an account</Link></> : mode === "sign-up" ? <>Already a member? <Link href={authHref("sign-in")}>Sign in</Link></> : <Link href={authHref("sign-in")}>Back to sign in</Link>}
       </p>
+      {mode === "sign-in" && <p className="auth-switch"><Link href={authHref("verify-email")}>Verify your email</Link></p>}
       {mode === "forgot-password" && <p className="auth-switch"><Link href={authHref("reset-password")}>I have a reset code</Link></p>}
     </form>
   );

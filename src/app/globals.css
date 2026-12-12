@@ -431,3 +431,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
 @media (prefers-reduced-motion: reduce) {
   .app-shell *, .app-dialog * { transition: none !important; scroll-behavior: auto !important; }
 }
+
+.auth-text-button { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.auth-text-button:disabled { opacity: .65; cursor: wait; }
