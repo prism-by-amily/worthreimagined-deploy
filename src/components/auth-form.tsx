@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth/client";
+import { authClient, getFreshSession } from "@/lib/auth/client";
 import { isAuthApiError } from "@neon/auth/next";
 import { ArrowUpRight, Eye, EyeOff } from "lucide-react";
 import { PrismLoader } from "@/components/prism-loader";
@@ -60,7 +60,7 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
       } else if (mode === "reset-password") {
         setMessage("Password updated. You can now sign in.");
       } else {
-        const session = await authClient.getSession();
+        const session = await getFreshSession();
         if (session.error) { setError("Unable to check your session. Please try signing in again."); return; }
         if (session.data?.user && session.data.user.emailVerified !== true) { openVerification(email); return; }
         if (!session.data?.user) { setError("Please sign in to continue."); return; }
