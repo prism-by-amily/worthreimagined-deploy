@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { isAuthApiError } from "@neon/auth/next";
+import { verificationContext } from "@/lib/auth/verification-context";
 import { authClient } from "@/lib/auth/client";
 import { containerReturnTo } from "@/lib/inventory/container-labels";
 import { PrismLoader } from "@/components/prism-loader";
@@ -13,7 +14,7 @@ export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
   const destination = containerReturnTo(returnTo);
   const signIn = `/auth/sign-in${destination ? `?next=${encodeURIComponent(destination)}` : ""}`;
   const [email, setEmail] = useState("");
-  const [sessionEmail, setSessionEmail] = useState<string | null>(null);
+  const [emailLocked, setEmailLocked] = useState(false);
   const [otp, setOtp] = useState("");
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -27,10 +28,14 @@ export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
     try { savedEmail = sessionStorage.getItem("worth_verification_email") ?? ""; } catch { /* Storage is optional. */ }
     authClient.getSession({ query: { disableCookieCache: true } }).then(({ data }) => {
       if (!active) return;
-      if (data?.user?.emailVerified === true) { router.replace(destination ?? "/dashboard"); router.refresh(); }
-      else if (data?.user?.email) { setEmail(data.user.email); setSessionEmail(data.user.email); }
-      else setEmail(savedEmail);
-    }).catch(() => { if (active) setEmail(savedEmail); }).finally(() => { if (active) setReady(true); });
+      const target = verificationContext(savedEmail, data?.user);
+      if (target.verified) {
+        try { sessionStorage.removeItem("worth_verification_email"); } catch { /* Storage is optional. */ }
+        router.replace(destination ?? "/dashboard"); router.refresh();
+      } else {
+        setEmail(target.email); setEmailLocked(target.readOnly);
+      }
+    }).catch(() => { if (active) { setEmail(savedEmail); setEmailLocked(Boolean(savedEmail)); } }).finally(() => { if (active) setReady(true); });
     return () => { active = false; };
   }, [router, destination]);
 
@@ -59,7 +64,7 @@ export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
         // Ask Neon for fresh state; don't trust the previously cached user flag.
         const session = await authClient.getSession({ query: { disableCookieCache: true } });
         if (session.error) { setMessage("Email verified. Sign in to continue."); return; }
-        if (session.data?.user?.emailVerified === true) {
+        if (verificationContext(email, session.data?.user).verified) {
           router.replace(destination ?? "/dashboard"); router.refresh();
         } else {
           router.replace(signIn); router.refresh();
@@ -82,9 +87,9 @@ export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
   }
 
   return <form className="auth-form" method="post" onSubmit={submit} aria-busy={!ready || busy}>
-    <p>Verify your email before opening your restaurant workspace. Enter the code from your email, or request a new one below.</p>
+    <p>{emailLocked ? <>Check <strong>{email}</strong> for your verification code.</> : "Enter the email address you registered with and its verification code."} Verify your email before opening your restaurant workspace.</p>
     <fieldset className="auth-fields" disabled={!ready || busy}>
-      <label className="auth-label">Email address<input className="auth-input" name="email" type="email" autoComplete="email" maxLength={254} required readOnly={sessionEmail !== null} value={email} onChange={(event) => { setEmail(event.target.value); setOtp(""); }} /></label>
+      <label className="auth-label">Email address<input className="auth-input" name="email" type="email" autoComplete="email" maxLength={254} required readOnly={emailLocked} value={email} onChange={(event) => { setEmail(event.target.value); setOtp(""); }} /></label>
       <label className="auth-label">Verification code<input className="auth-input" name="otp" autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]+" maxLength={12} required value={otp} onChange={(event) => setOtp(event.target.value)} /></label>
     </fieldset>
     {error && <p role="alert" className="auth-feedback auth-error">{error}</p>}
