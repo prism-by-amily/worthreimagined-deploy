@@ -9,10 +9,16 @@ import type { ShellUser } from "./user-menu";
 import type { InventoryBootstrap } from "@/lib/inventory/types";
 import { AddStockDrawer } from "@/components/inventory/add-stock-drawer";
 import { inventoryRequest, messageFor } from "@/components/inventory/client-api";
+import { SIDEBAR_COOKIE } from "@/lib/app-navigation";
 
-export function AppShell({ user, bootstrap, children }: { user: ShellUser; bootstrap: InventoryBootstrap; children: ReactNode }) {
+function rememberSidebar(expanded: boolean) {
+  document.cookie = `${SIDEBAR_COOKIE}=${expanded ? "expanded" : "collapsed"}; path=/; max-age=31536000; samesite=lax`;
+}
+
+export function AppShell({ user, bootstrap, sidebarExpanded = false, children }: { user: ShellUser; bootstrap: InventoryBootstrap; sidebarExpanded?: boolean; children: ReactNode }) {
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [expanded, setExpanded] = useState(sidebarExpanded);
   const [stockOpen, setStockOpen] = useState(false);
   const [draftDirty, setDraftDirty] = useState(false);
   const [stockBusy, setStockBusy] = useState(false);
@@ -32,7 +38,8 @@ export function AppShell({ user, bootstrap, children }: { user: ShellUser; boots
   }
 
   useEffect(() => {
-    const mobile = window.matchMedia("(max-width: 639px)");
+    // Matches the width in globals.css where the rail can expand in place.
+    const mobile = window.matchMedia("(max-width: 1279px)");
     function syncViewport() {
       if (!mobile.matches) setMobileOpen(false);
     }
@@ -43,10 +50,15 @@ export function AppShell({ user, bootstrap, children }: { user: ShellUser; boots
     };
   }, []);
 
+  function toggleSidebar() {
+    setExpanded(!expanded);
+    rememberSidebar(!expanded);
+  }
+
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-sidebar={expanded ? "expanded" : "collapsed"}>
       <Topbar user={user} bootstrap={bootstrap} mobileOpen={mobileOpen} onOpenNavigation={() => setMobileOpen(true)} onAddStock={() => setStockOpen(true)} onSelectLocation={selectLocation} selectionBusy={selecting || stockBusy || stockOpen} selectionError={selectionError} />
-      <aside className="app-sidebar" aria-label="Workspace sidebar"><Sidebar /></aside>
+      <aside className="app-sidebar" aria-label="Workspace sidebar"><Sidebar expanded={expanded} drawerOpen={mobileOpen} onToggle={toggleSidebar} onOpenDrawer={() => setMobileOpen(true)} /></aside>
       <div className="app-workspace">
         <main id="main" tabIndex={-1} className="app-main">{children}</main>
         <footer className="app-footer"><span>Worth Reimagined</span><span>See potential. Create opportunity.</span></footer>

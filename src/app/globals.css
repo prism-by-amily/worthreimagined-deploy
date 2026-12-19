@@ -322,19 +322,25 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .app-user-identity p { font-size: 14px; font-weight: 600; }
 .app-user-identity span { display: block; margin-top: 5px; font-size: 12px; color: var(--muted-foreground); }
 .app-sign-out { width: 100%; }
-.app-sidebar { grid-column: 1; grid-row: 2; min-height: 0; border-radius: 24px; background: var(--app-surface); }
+.app-sidebar { grid-column: 1; grid-row: 2; min-width: 0; min-height: 0; overflow: hidden; border-radius: 24px; background: var(--app-surface); }
 .app-sidebar-content { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.app-navigation { flex: 1; min-height: 0; padding: 16px 18px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.app-sidebar-header { padding: 14px 20px 10px; }
+.app-sidebar-toggle { display: none; }
+.app-navigation { flex: 1; min-height: 0; padding: 4px 20px 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .app-navigation::-webkit-scrollbar { display: none; }
-.app-navigation > ul { display: flex; flex-direction: column; gap: 10px; min-height: 100%; list-style: none; margin: 0; padding: 0; }
+.app-navigation ul { display: flex; flex-direction: column; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.app-navigation > ul { gap: 0; min-height: 100%; }
 .app-navigation li { flex-shrink: 0; }
-.app-tooltip-anchor { width: 48px; }
-.app-nav-item { position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; width: 48px; min-height: 48px; padding: 12px; border: 0; border-radius: 50%; background: var(--background); color: var(--muted-foreground); font-size: 14px; line-height: 1.4; text-align: left; transition: background .15s, color .15s; }
-.app-sidebar .app-nav-label { display: none; }
+.app-nav-group + .app-nav-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.app-navigation .app-nav-group:last-child { margin-top: auto; border-top: 0; }
+/* The icon rail shows a line between groups. The heading stays available to screen readers. */
+.app-nav-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.app-nav-item { position: relative; display: flex; align-items: center; justify-content: center; gap: 12px; width: 44px; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 22px; background: var(--background); color: var(--muted-foreground); font-size: 14px; line-height: 1.4; text-align: left; white-space: nowrap; transition: background .15s, color .15s; }
+.app-sidebar :is(.app-nav-label, .app-nav-soon) { display: none; }
+.app-nav-soon { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--muted); font-size: 11px; }
 .app-nav-item[aria-current="page"] { background: var(--primary); color: var(--primary-foreground); }
 .app-nav-item:not([aria-current="page"]):hover { background: var(--muted); color: var(--primary); }
 .app-nav-unavailable { cursor: default !important; }
-.app-nav-settings { margin-top: auto; padding-top: 16px; }
 .app-nav-tooltip { position: fixed; z-index: 60; transform: translateY(-50%); width: max-content; max-width: min(260px, calc(100vw - 120px)); padding: 9px 13px; border: 1px solid var(--border); border-radius: 9px; background: var(--primary-foreground); color: var(--foreground); box-shadow: 0 5px 20px color-mix(in srgb, var(--primary) 9%, transparent); font-family: var(--font-manrope), Arial, Helvetica, sans-serif; font-size: 12px; line-height: 1.5; }
 .app-workspace { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; border-radius: 16px; }
 .app-main { flex: 1; min-width: 0; width: 100%; padding: 18px 16px 48px; scroll-margin-top: 16px; }
@@ -360,14 +366,29 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .app-sidebar-mobile { height: auto; min-height: calc(100% - 56px); padding: 20px 8px 8px; }
 .app-sidebar-brand { padding: 0 10px; margin-bottom: 28px; }
 .app-sidebar-mobile .app-navigation { overflow: visible; padding: 0; }
-.app-sidebar-mobile .app-navigation > ul { gap: 6px; }
 .app-sidebar-mobile .app-nav-item { justify-content: flex-start; width: 100%; border-radius: 12px; padding-inline: 14px; }
-.app-sidebar-mobile .app-nav-label { display: block; }
+.app-sidebar-mobile .app-nav-heading { position: static; display: block; width: auto; height: auto; padding: 4px 14px 8px; clip-path: none; color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
 .app-sidebar-note { margin: 24px 14px 0; color: var(--muted-foreground); font-size: 13px; line-height: 1.6; }
 .app-error-screen { min-height: 100dvh; padding: 40px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px; }
 .app-error-panel { width: 100%; max-width: 520px; padding: 28px; border: 1px solid var(--border); border-radius: 20px; background: var(--primary-foreground); }
 .app-error-panel h1 { font: 600 28px/1.2 var(--font-manrope), Arial, Helvetica, sans-serif; }
 .app-error-panel p { margin: 16px 0 24px; font-size: 16px; color: var(--muted-foreground); }
+/* From this width, pages keep their full layout beside the expanded menu. Below it, the drawer opens instead. */
+@media (min-width: 1280px) {
+  .app-shell { transition: grid-template-columns .18s ease-out; }
+  .app-sidebar-open { display: none; }
+  .app-sidebar-toggle { display: block; }
+  .app-shell[data-sidebar="expanded"] { --app-sidebar-width: 240px; }
+  .app-shell[data-sidebar="expanded"] .app-sidebar-header { padding-inline: 12px; }
+  .app-shell[data-sidebar="expanded"] .app-navigation { padding-inline: 12px; }
+  .app-shell[data-sidebar="expanded"] .app-sidebar .app-nav-item { justify-content: flex-start; width: 100%; min-height: 42px; border-radius: 12px; }
+  .app-shell[data-sidebar="expanded"] .app-sidebar .app-nav-item:not([aria-current="page"], :hover) { background: transparent; }
+  .app-shell[data-sidebar="expanded"] .app-sidebar :is(.app-nav-label, .app-nav-soon) { display: block; }
+  .app-shell[data-sidebar="expanded"] .app-navigation ul ul { gap: 2px; }
+  .app-shell[data-sidebar="expanded"] .app-nav-heading { position: static; display: block; width: auto; height: auto; padding: 2px 12px 6px; clip-path: none; color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
+  /* Names are already visible, so the hover hints would repeat them. */
+  body:has(.app-shell[data-sidebar="expanded"]) .app-nav-tooltip { display: none; }
+}
 @media (max-width: 1499px) {
   .app-search-trigger > kbd { display: none; }
 }
@@ -429,7 +450,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .app-topbar-brand .app-brand-lockup > img { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .app-shell *, .app-dialog * { transition: none !important; scroll-behavior: auto !important; }
+  .app-shell, .app-shell *, .app-dialog * { transition: none !important; scroll-behavior: auto !important; }
 }
 
 .auth-text-button { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }

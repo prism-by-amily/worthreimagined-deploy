@@ -220,9 +220,11 @@ dashboard shows its page heading and inventory KPI section without an
 organisation-management card.
 
 Shell components live in `src/components/app-shell`. Navigation is defined once
-in `src/lib/app-navigation.ts`; Dashboard and Inventory are enabled. A floating header spans
-the application above an 84px icon rail and an independently scrollable content
-area. The header adapts to two rows on tablets; mobile uses a compact floating
+in `src/lib/app-navigation.ts`, in groups that follow the kitchen's workflow: stock in,
+count and track, reduce waste. A floating header spans the application above an 84px icon
+rail and an independently scrollable content area. From 1280px wide the rail expands to
+240px with names and group headings, and the `worth_sidebar` cookie remembers the choice.
+On narrower screens the same button opens the navigation drawer. The header adapts to two rows on tablets; mobile uses a compact floating
 header, accessible stock actions and a native navigation drawer. Rail tooltips
 support pointer hover, keyboard focus and Escape, and render outside the scroll
 container to avoid clipping. Search and navigation dialogs use native focus
