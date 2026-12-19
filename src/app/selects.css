@@ -44,6 +44,12 @@ select:disabled {
 @supports (appearance: base-select) {
   :root { --select-appearance: base-select; }
 
+  /* The chosen text sits in an inner box that ignores text-overflow. Stop long names before the arrow. */
+  select {
+    overflow: clip;
+    overflow-clip-margin: content-box;
+  }
+
   select::picker-icon { display: none; }
 
   select::picker(select) {
