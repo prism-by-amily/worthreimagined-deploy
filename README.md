@@ -224,7 +224,10 @@ in `src/lib/app-navigation.ts`, in groups that follow the kitchen's workflow: st
 count and track, reduce waste. A floating header spans the application above an 84px icon
 rail and an independently scrollable content area. From 1280px wide the rail expands to
 240px with names and group headings, and the `worth_sidebar` cookie remembers the choice.
-On narrower screens the same button opens the navigation drawer. The header adapts to two rows on tablets; mobile uses a compact floating
+On narrower screens the same button opens the navigation drawer. Panels, pop-ups and page content
+share the motion styles in `globals.css`, which switch off when a device asks for
+reduced motion. `vercel.json` runs the server in London, next to the Neon database;
+keep the two in the same region, because each page makes several queries in a row. The header adapts to two rows on tablets; mobile uses a compact floating
 header, accessible stock actions and a native navigation drawer. Rail tooltips
 support pointer hover, keyboard focus and Escape, and render outside the scroll
 container to avoid clipping. Search and navigation dialogs use native focus
