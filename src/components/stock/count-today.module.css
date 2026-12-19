@@ -1,0 +1,25 @@
+.today{display:grid;gap:1rem}
+.today header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem 1.5rem}
+.today h2{margin:0;font-size:1.25rem;font-weight:750;letter-spacing:-.025em}
+.today header p{margin-top:.25rem;color:var(--muted-foreground);font-size:.9rem}
+.progress{display:grid;gap:.35rem;flex:0 1 220px;font-size:.82rem;font-weight:650;font-variant-numeric:tabular-nums}
+.progress progress{width:100%;height:8px;border:0;border-radius:99px;overflow:hidden;background:#e3ebdf;appearance:none}
+.progress progress::-webkit-progress-bar{background:#e3ebdf}.progress progress::-webkit-progress-value{background:var(--primary)}.progress progress::-moz-progress-bar{background:var(--primary)}
+.areas{display:grid;gap:.65rem}
+.areas>li{min-width:0;border:1px solid var(--border);border-radius:14px;background:var(--background)}
+.area{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.9rem 1rem .3rem}
+.area>div{min-width:0}
+.area h3{font-size:1rem;font-weight:700;overflow-wrap:anywhere}
+.area p{margin-top:.15rem;color:var(--muted-foreground);font-size:.85rem;font-variant-numeric:tabular-nums}.area p strong{color:#805200;font-weight:650}
+.area button{flex-shrink:0;gap:.5rem}
+.areas summary{display:inline-flex;align-items:center;gap:.35rem;min-height:44px;padding:0 1rem;color:var(--primary);font-size:.85rem;font-weight:650;cursor:pointer;list-style:none}
+.areas summary::-webkit-details-marker{display:none}.areas details[open] summary svg{transform:rotate(90deg)}
+.areas summary:focus-visible{outline:2px solid var(--ring);outline-offset:-2px;border-radius:10px}
+.areas ol{max-height:420px;overflow-y:auto;border-top:1px solid var(--border)}
+.areas ol li{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.1rem 1rem;padding:.6rem 1rem;font-size:.88rem}
+.areas ol li+li{border-top:1px solid var(--border)}
+.areas ol strong{font-weight:650;overflow-wrap:anywhere}
+.areas ol span{color:var(--muted-foreground);font-size:.82rem}
+.areas [data-reason=waste] span,.areas [data-reason=runout] span,.areas [data-reason=review] span{color:#805200;font-weight:600}
+.foot{color:var(--muted-foreground);font-size:.85rem}
+@media(max-width:600px){.area{flex-wrap:wrap}.area button{width:100%;justify-content:center}.progress{flex-basis:100%}}

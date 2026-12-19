@@ -8,7 +8,7 @@ import { ExpiryActionButton } from "./expiry-action-button";
 import { StockActionSummary } from "./stock-action-summary";
 import styles from "./expiry.module.css";
 
-export function ExpiryWorkspace({ listing }: { listing: ExpiryListing }) {
+export function ExpiryWorkspace({ listing, give = null }: { listing: ExpiryListing; give?: string | null }) {
   const { counts, search, items, asOf, timeZone } = listing;
   const attention = counts.expired + counts.review + counts.unknown;
   const hasFilters = Boolean(search.q || search.dateType !== "all" || search.view !== "all");
@@ -60,7 +60,7 @@ export function ExpiryWorkspace({ listing }: { listing: ExpiryListing }) {
             <td data-label="Printed date"><strong>{item.dateType === "NOT_APPLICABLE" ? "Not applicable" : stockDate(item.printedExpiryDate, timeZone)}</strong><span className={styles.note}>{item.dateType === "USE_BY" ? "Use-by · Safety date" : item.dateType === "BEST_BEFORE" ? "Best-before · Quality date" : item.dateType === "UNKNOWN" ? "Date type unverified" : "Confirmed at registration"}</span></td>
             <td data-label="Recorded stock"><strong>{stockQuantity(item.remaining, item.unit)}</strong><span className={styles.note}>{item.containers !== null ? `${item.containers} ${item.containers === 1 ? "container" : "containers"} recorded` : "Bulk stock"}{item.estimated ? " · Estimated" : ""}</span>{item.held !== "0" && <span className={styles.held}>{stockQuantity(item.held, item.unit)} held</span>}</td>
             <td data-label="Storage"><span className={styles.storage}>{item.storage.join(" · ")}</span></td>
-            <td data-label="Attention & action"><span className={styles.badge} data-tone={status.tone}>{status.label}</span>{item.hasOpenedContainers && <span className={styles.opening}>Opened containers · Check opening labels</span>}{status.tone === "expired" && <span className={styles.note}>Segregate and follow disposal procedure</span>}{status.tone === "review" && <span className={styles.note}>Quality assessment needed</span>}{status.tone === "unknown" && item.missingDateReason && <span className={styles.note}>{item.missingDateReason}</span>}<ExpiryActionButton item={item} locationId={listing.locationId} timeZone={timeZone} canManage={listing.canManage} available={listing.actionsAvailable} /></td>
+            <td data-label="Attention & action"><span className={styles.badge} data-tone={status.tone}>{status.label}</span>{item.hasOpenedContainers && <span className={styles.opening}>Opened containers · Check opening labels</span>}{status.tone === "expired" && <span className={styles.note}>Segregate and follow disposal procedure</span>}{status.tone === "review" && <span className={styles.note}>Quality assessment needed</span>}{status.tone === "unknown" && item.missingDateReason && <span className={styles.note}>{item.missingDateReason}</span>}<ExpiryActionButton item={item} locationId={listing.locationId} timeZone={timeZone} canManage={listing.canManage} available={listing.actionsAvailable} give={item.code === search.q ? give : null} /></td>
             <td className={styles.detailCell}><Link href={inventoryHref({ q: item.code, filter: "all", page: 1 })} aria-label={`View inventory details for ${item.name}, batch ${item.manufacturerBatchNumber ?? item.code}`}><ArrowUpRight size={17} aria-hidden="true" /></Link></td>
           </tr>;
         })}</tbody>

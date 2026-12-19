@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { inventoryRequest, STOCK_UPDATED_EVENT } from "../../src/components/inventory/client-api.ts";
+
+test("successful approvals notify the current tab and other tabs; drafts, reads and errors do not", async t => {
+  const browser = new EventTarget();
+  const writes = []; let notifications = 0;
+  browser.localStorage = { setItem: (key, value) => writes.push([key, value]) };
+  browser.addEventListener(STOCK_UPDATED_EVENT, () => notifications++);
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { value: browser, configurable: true, writable: true });
+  t.after(() => { if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow); else delete globalThis.window; });
+  let body = { status: "APPROVED" }, status = 200;
+  t.mock.method(globalThis, "fetch", async () => Response.json(body, { status }));
+  await inventoryRequest("/api/stock/reconciliations/check-1", { method: "POST" });
+  assert.equal(notifications, 1); assert.equal(writes[0][0], STOCK_UPDATED_EVENT);
+  assert.match(writes[0][1], /^\d+$/);
+  body = { status: "DRAFT" };
+  await inventoryRequest("/api/stock/reconciliations/check-1", { method: "POST" });
+  await inventoryRequest("/api/stock/movements");
+  body = { preview: { items: [] } };
+  await inventoryRequest("/api/stock-imports", { method: "POST" });
+  assert.equal(notifications, 1);
+  body = { result: { receiptId: "receipt-1" } };
+  await inventoryRequest("/api/stock-imports", { method: "POST" });
+  assert.equal(notifications, 2);
+  status = 403; body = { error: "Forbidden" };
+  await assert.rejects(inventoryRequest("/api/stock/movements", { method: "POST" }), /Forbidden/);
+  assert.equal(notifications, 2);
+});

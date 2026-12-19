@@ -5,7 +5,7 @@ import { ExpiryWorkspace } from "@/components/expiry/expiry-workspace";
 import { activeContext } from "@/lib/inventory/context";
 import { InventoryError, missingInventorySchema } from "@/lib/inventory/errors";
 import { listExpiries } from "@/lib/expiry/list";
-import { expirySearch, type ExpirySearch } from "@/lib/expiry/presentation";
+import { expirySearch, suggestedGiveaway, type ExpirySearch } from "@/lib/expiry/presentation";
 
 export const metadata: Metadata = { title: "Expiry Management" };
 
@@ -24,8 +24,9 @@ async function loadExpiries(search: ExpirySearch) {
 
 export default async function ExpiryManagementPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
-  const result = await loadExpiries(expirySearch(await searchParams));
-  if (result.state === "ready") return <ExpiryWorkspace listing={result.listing} />;
+  const params = await searchParams;
+  const result = await loadExpiries(expirySearch(params));
+  if (result.state === "ready") return <ExpiryWorkspace listing={result.listing} give={suggestedGiveaway(params)} />;
   return <><div className="app-page-heading"><h1>Expiry Management</h1><p>Printed dates, organised for your next stock check.</p></div>
     {result.state === "unavailable" ? <section className="app-error-panel"><h2>Stock dates are not available yet</h2><p>Inventory database setup has not been activated for this environment.</p></section>
       : <section className="app-error-panel"><h2>Choose a restaurant</h2><p>Select a restaurant in the header to see its stock dates. If you have no restaurants yet, use Add stock to set one up.</p></section>}
