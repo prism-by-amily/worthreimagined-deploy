@@ -9,7 +9,7 @@ const descriptions: Record<DashboardMetricKey, string> = {
   urgentExpiries: "Within 24 hours",
   inventoryValue: "Current purchase value",
   stockAtRisk: "Estimated potential loss",
-  predictedSurplus: "Batches to review",
+  predictedSurplus: "Batches likely to be left over",
 };
 
 function available<M extends Metric<unknown>>(metric: M): metric is Extract<M, { state: "ready" | "empty" }> {

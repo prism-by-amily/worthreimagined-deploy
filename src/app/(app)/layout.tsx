@@ -1,10 +1,12 @@
 import { Suspense, type ReactNode } from "react";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentUser } from "@/lib/organisations";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { PrismLoadingScreen } from "@/components/prism-loader";
 import { getInventoryBootstrap } from "@/lib/inventory/context";
+import { SIDEBAR_COOKIE } from "@/lib/app-navigation";
 
 async function AuthenticatedShell({ children }: { children: ReactNode }) {
   await connection();
@@ -12,8 +14,9 @@ async function AuthenticatedShell({ children }: { children: ReactNode }) {
   if (!user) redirect("/auth/sign-in");
   if (user.emailVerified !== true) redirect("/auth/verify-email");
   const bootstrap = await getInventoryBootstrap(user.id);
+  const sidebarExpanded = (await cookies()).get(SIDEBAR_COOKIE)?.value === "expanded";
   // Pass display data only; never serialize credentials or the session object.
-  return <AppShell user={{ name: user.name ?? null, email: user.email }} bootstrap={bootstrap}>{children}</AppShell>;
+  return <AppShell user={{ name: user.name ?? null, email: user.email }} bootstrap={bootstrap} sidebarExpanded={sidebarExpanded}>{children}</AppShell>;
 }
 
 export default function AppLayout({ children }: { children: ReactNode }) {

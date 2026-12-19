@@ -25,7 +25,7 @@
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
     "icons:generate": "node scripts/generate-icons.ts",
-    "test:stock": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/stock/domain.test.ts tests/stock/outlook.test.ts tests/stock/fefo.test.ts tests/stock/surplus.test.ts tests/stock/outlook-list.test.ts tests/stock/count-plan.test.ts tests/stock/forecast-chart.test.ts tests/stock/count-entry.test.ts tests/stock/count-review.test.ts tests/stock/ingredient-selection.test.ts tests/stock/presentation.test.mjs tests/stock/refresh.test.mjs",
+    "test:stock": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/stock/domain.test.ts tests/stock/outlook.test.ts tests/stock/fefo.test.ts tests/stock/surplus.test.ts tests/stock/surplus-list.test.ts tests/stock/outlook-list.test.ts tests/stock/count-plan.test.ts tests/stock/forecast-chart.test.ts tests/stock/count-entry.test.ts tests/stock/count-review.test.ts tests/stock/ingredient-selection.test.ts tests/stock/presentation.test.mjs tests/stock/refresh.test.mjs",
     "test:stock:integration": "node scripts/stock-engine-dev.mjs test"
   },
   "dependencies": {

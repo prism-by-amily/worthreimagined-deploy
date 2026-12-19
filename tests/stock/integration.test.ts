@@ -9,7 +9,10 @@ import { parseRegistration } from "@/lib/inventory/validation";
 import { parseCreate, parseMovement, parseReconciliation } from "@/lib/stock/domain";
 import { recordMovement } from "@/lib/stock/movements";
 import { changeReconciliation, createReconciliation, getReconciliation } from "@/lib/stock/reconciliations";
-import { balances, consumptionHistory, countPlan, movementHistory, outlookList, reconciliationHistory, savePolicy, stockOptions } from "@/lib/stock/queries";
+import { balances, consumptionHistory, countPlan, movementHistory, outlookList, predictedSurplus, reconciliationHistory, savePolicy, stockOptions, surplusList } from "@/lib/stock/queries";
+import { spare } from "@/lib/stock/surplus-list";
+import { saveActionPlan } from "@/lib/expiry/action-plans";
+import { parseActionInput } from "@/lib/expiry/actions";
 
 if(process.env.WORTH_STOCK_TEST_BRANCH!=="br-cold-star-bjor2qkc"||!new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-curly-cherry-bje2gs7w"))throw new Error("Run only through the guarded schema-only synthetic stock-engine branch script.");
 const db=getDb();
@@ -187,6 +190,34 @@ test("stock engine on isolated synthetic restaurant data",async t=>{
    assert.equal((await outlookList(c,new URLSearchParams({q:"Large kitchen"}))).total,0);
    const plan=await countPlan(large);assert(!plan.areas.some(area=>area.items.some(item=>item.name==="Large kitchen item 0")),"empty stock is not counted");
    await assert.rejects(outlookList(large,new URLSearchParams({status:"nope"})),/valid stock outlook filter/);
+  });
+  await t.test("the surplus list covers the whole kitchen with costs and plans, and stays inside its restaurant",async()=>{
+   const kitchen=await db.restaurantLocation.create({data:{organisationId:org.id,name:"Synthetic surplus kitchen"}}),k=await locationContext(owner,kitchen.id),s={organisationId:org.id,restaurantLocationId:kitchen.id};
+   const day=86400000,now=Date.now(),useBy=new Date(now+3*day).toISOString().slice(0,10),names=["Surplus chicken","Surplus cartons","Surplus salad","Surplus fish","Surplus rice","Surplus uncounted"];
+   const products=names.map(name=>({id:randomUUID(),organisationId:org.id,name,normalisedName:name.toLowerCase(),trackingMode:name==="Surplus cartons"?"PACKAGED" as const:"BULK" as const,unit:"KG" as const,quantityPerContainer:name==="Surplus cartons"?2:null,storageType:"AMBIENT" as const,createdBy:owner}));
+   await db.product.createMany({data:products});const [chicken,cartons,salad,fish,rice]=products;
+   const row=(item:typeof products[number],quantity:string,overrides:Partial<BatchInput>={})=>({...batch(quantity,{product:{id:item.id},dateType:"USE_BY",printedExpiryDate:useBy,missingDateReason:null,...overrides}),storageLocationId:null});
+   await registerStock(k,parseRegistration({expectedLocationId:k.locationId,supplier:{id:supplier.id},receivedAt:new Date().toISOString(),invoiceReference:`SYN-${randomUUID()}`,notes:"Synthetic test stock",batches:[
+    row(chicken,"20",{cost:{basis:"TOTAL_BATCH",amount:"124",currency:"GBP"}}),row(cartons,"0",{trackingMode:"PACKAGED",quantityPerContainer:"2",receivedContainerCount:10,acceptedContainerCount:10,rejectedContainerCount:0,quarantinedContainerCount:0,receivedQuantity:null,acceptedQuantity:null,rejectedQuantity:null,quarantinedQuantity:null} as unknown as Partial<BatchInput>),
+    row(salad,"20"),row(fish,"20"),row(rice,"20",{dateType:"NOT_APPLICABLE",printedExpiryDate:null,missingDateReason:"Synthetic dry goods have no date"}),row(products[5],"20")]}),randomUUID());
+   const sessions=Array.from({length:40},()=>({...s,id:randomUUID(),requestKey:randomUUID(),payloadHash:"0".repeat(64),createdBy:owner,productIds:[chicken.id]}));await db.stockReconciliation.createMany({data:sessions});
+   // Daily counts using about 3 kg. Salad has nine days of them, and fish was last counted three days ago.
+   const count=(item:typeof products[number],days:number,ago=0)=>sessions.slice(0,days).map((session,age)=>({...s,productId:item.id,reconciliationId:session.id,startAt:new Date(now-(age+1+ago)*day-60000),endAt:new Date(now-(age+ago)*day-60000),closingQuantity:String(20000+age*3000),totalConsumptionQuantity:String([2700,3300,3000,2550,3450][age%5]),unit:"G" as const,durationSeconds:86400,dataQuality:"ESTIMATED" as const}));
+   await db.consumptionObservation.createMany({data:[...count(chicken,40),...count(cartons,40),...count(salad,9),...count(fish,30,3),...count(rice,40)]});
+   const view=await surplusList(k),find=(name:string)=>view.items.find(item=>item.name===name)!;
+   assert.deepEqual(view.items.map(item=>[item.name,item.state]).sort(),[["Surplus cartons","ready"],["Surplus chicken","ready"],["Surplus fish","count_again"],["Surplus salad","learning"]]);
+   assert.equal(view.checked,5);assert.equal(view.waiting,1);assert.equal(view.currency,k.currency);
+   // Every listed batch must belong to the ingredient it is shown under.
+   const owners=new Map((await db.inventoryBatch.findMany({where:s,select:{id:true,productId:true}})).map(entry=>[entry.id,entry.productId]));
+   for(const item of view.items){assert.equal(item.batches.length,1);assert.equal(owners.get(item.batches[0].id!),item.productId,item.name);}
+   const [lot]=find("Surplus chicken").batches;assert.equal(lot.plan,null);assert.equal(lot.eligible,"20000");assert.equal(Number(lot.unitCost),.0062);assert.equal(lot.safe?.unproven,null);assert(Number(spare(lot,0))>3000);assert.equal(lot.safe?.levels.length,4);
+   // The same amount as the ingredient's own forecast, from the same counts.
+   const own=(await consumptionHistory(k,new URLSearchParams({groupBy:"ingredient",productId:chicken.id}))).ingredients![0].surplus;assert(own?.state==="ready");assert(Math.abs(Number(own.batches[0].quantity)-Number(lot.safe!.levels[0].quantity))<=10);
+   assert.deepEqual(await predictedSurplus(k,new Date()),{checked:5,batches:4});
+   const [box]=find("Surplus cartons").batches;assert.equal(box.eligible,"20000");assert.equal(box.unitCost,null);
+   const plan=await saveActionPlan(k,lot.id!,parseActionInput({expectedLocationId:k.locationId,expectedRevision:0,requestKey:randomUUID(),kind:"REDISTRIBUTE",status:"PLANNED",quantity:spare(lot,0),dueAt:new Date(Date.parse(lot.at)-day/2).toISOString(),notes:"Synthetic surplus plan"}));
+   const after=(await surplusList(k)).items.find(item=>item.name==="Surplus chicken")!.batches[0];assert.deepEqual(after.plan,{kind:"REDISTRIBUTE",status:"PLANNED",quantity:plan.plan.quantity,revision:1});assert.equal(after.safe!.stock.split(".")[0].length,5);
+   assert(!(await surplusList(c)).items.some(item=>names.includes(item.name)),"another restaurant's stock is never listed");
   });
   await t.test("ingredient picker filters the full catalogue across pages and categories, and the count plan follows policies and open checks",async()=>{
    const categoryA=await db.productCategory.create({data:{organisationId:org.id,name:"Picker pantry",normalisedName:"picker pantry"}});

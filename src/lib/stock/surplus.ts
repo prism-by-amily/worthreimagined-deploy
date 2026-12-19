@@ -1,5 +1,5 @@
 import { Decimal } from "@/lib/inventory/quantities";
-import { byDeadline } from "./fefo";
+import { byDeadline, drawOldestFirst } from "./fefo";
 import { OUTLOOK_WINDOW_DAYS, reliablePeriods, stockAfterUse, type Check, type StockNow, type StockOutlook } from "./outlook";
 
 /**
@@ -16,8 +16,12 @@ export type SafeAmount = {
   code: string; at: string; leftover: string; quantity: string;
   /** Why this amount must not be relied on yet, or null when it may start a plan. */
   unproven: "days" | "record" | "growing" | "uneven" | null;
-  /** `passed` of `tested` past forecasts held. */
-  passed: number; tested: number;
+  /** `passed` of `tested` past forecasts held. `record` has one character each, oldest first: 1 held, 0 missed. */
+  passed: number; tested: number; record: string;
+  /** Usable stock in this batch now, after the use expected since the last count. */
+  stock: string;
+  /** The same batch if the kitchen is busier than usual, one entry per requested factor. */
+  busier?: { leftover: string; quantity: string }[];
 };
 export type SurplusAdvice =
   { state: "learning"; days: number } | { state: "count_again" } | { state: "ready"; days: number; batches: SafeAmount[] };
@@ -61,7 +65,7 @@ function learned(misses: number[], margin: number) {
  */
 export function cautiousUse(history: Use[], at: number, days: number) {
   const misses: { known: number; miss: number }[] = [];
-  let passed = 0;
+  let record = "";
   for (let i = MIN_PERIODS; i < history.length; i++) {
     const origin = history[i - 1].end, past = fit(history.slice(0, i), origin);
     let length = 0, used = 0, end = origin;
@@ -70,7 +74,7 @@ export function cautiousUse(history: Use[], at: number, days: number) {
     if (!past || length < days - 0.1) continue;
     const spread = past.spread(length), over = used - past.rate * length;
     const margin = learned(misses.filter(row => row.known <= origin).map(row => row.miss), past.margin);
-    if (over <= margin * spread) passed++;
+    record += over <= margin * spread ? "1" : "0";
     misses.push({ known: end, miss: spread > 0 ? over / spread : over > 0 ? Infinity : 0 });
   }
   const now = fit(history, at);
@@ -78,10 +82,15 @@ export function cautiousUse(history: Use[], at: number, days: number) {
   const spread = now.spread(days), margin = learned(misses.map(row => row.miss), now.margin);
   // Forecasts that keep coming out low mean use is growing, even if each miss was covered.
   const drift = misses.reduce((sum, row) => sum + row.miss, 0) / Math.max(1, misses.length);
-  return { amount: now.rate * days + (spread > 0 ? margin * spread : 0), passed, tested: misses.length, drift, uneven: now.uneven };
+  return { amount: now.rate * days + (spread > 0 ? margin * spread : 0), passed: record.replaceAll("0", "").length, tested: misses.length, record, drift, uneven: now.uneven };
 }
 
-export function surplusAdvice(checks: Check[], now: StockNow, asOf: Date, outlook: StockOutlook): SurplusAdvice | null {
+/**
+ * `busier` asks "what if use is this many times higher from now on?", in ascending order.
+ * Only factors above 1 make sense: a quieter guess would offer more than the replayed
+ * forecasts support, so an amount can shrink here but never grow.
+ */
+export function surplusAdvice(checks: Check[], now: StockNow, asOf: Date, outlook: StockOutlook, busier: readonly number[] = []): SurplusAdvice | null {
   if (outlook.state !== "ready") return null;
   const likely = outlook.losses.filter(loss => loss.likely);
   if (!likely.length) return null;
@@ -107,34 +116,48 @@ export function surplusAdvice(checks: Check[], now: StockNow, asOf: Date, outloo
     !use || days < SURPLUS_PROVEN_DAYS || use.tested < MIN_TESTS ? "days" : use.drift > MAX_DRIFT ? "growing" : use.passed < use.tested * TARGET ? "record"
       // In simulations, very uneven use split across batches fell short too often.
       : use.uneven && dated.length > 1 ? "uneven" : null;
-  const batches: SafeAmount[] = [], earlier: { deadline: number; kept: InstanceType<typeof Decimal> }[] = [];
   // Assume cautious use falls only on use-by stock, oldest first.
-  for (const lot of dated) {
-    const deadline = lot.deadline!, use = cautious(countedAt, deadline);
-    let unproven = doubt(use), kept = new Decimal(0), known = !!use && Number.isFinite(use.amount);
-    if (known) kept = Decimal.max(new Decimal(use!.amount).minus(used), perMs.mul(deadline - at));
-    for (const row of earlier) kept = kept.minus(row.kept);
-    // A busy run can also start after an earlier batch expires, when that batch can no
-    // longer help. Keep enough for the worst starting point, not only for one from today.
-    let between = new Decimal(0);
-    for (const row of [...earlier].reverse()) {
-      if (row.deadline >= deadline) { between = between.plus(row.kept); continue; }
-      const later = cautious(row.deadline, deadline);
-      if (!later || !Number.isFinite(later.amount)) { known = false; break; }
-      unproven ??= doubt(later);
-      kept = Decimal.max(kept, new Decimal(later.amount).minus(between));
-      between = between.plus(row.kept);
+  const plan = (factor: number) => {
+    const batches: SafeAmount[] = [], earlier: { deadline: number; kept: InstanceType<typeof Decimal> }[] = [];
+    for (const lot of dated) {
+      const deadline = lot.deadline!, use = cautious(countedAt, deadline);
+      let unproven = doubt(use), kept = new Decimal(0), known = !!use && Number.isFinite(use.amount);
+      if (known) kept = Decimal.max(new Decimal(use!.amount).minus(used), perMs.mul(deadline - at)).mul(factor);
+      for (const row of earlier) kept = kept.minus(row.kept);
+      // A busy run can also start after an earlier batch expires, when that batch can no
+      // longer help. Keep enough for the worst starting point, not only for one from today.
+      let between = new Decimal(0);
+      for (const row of [...earlier].reverse()) {
+        if (row.deadline >= deadline) { between = between.plus(row.kept); continue; }
+        const later = cautious(row.deadline, deadline);
+        if (!later || !Number.isFinite(later.amount)) { known = false; break; }
+        unproven ??= doubt(later);
+        kept = Decimal.max(kept, new Decimal(later.amount).mul(factor).minus(between));
+        between = between.plus(row.kept);
+      }
+      kept = known ? Decimal.min(lot.quantity, Decimal.max(0, kept)) : lot.quantity;
+      earlier.push({ deadline, kept });
+      const loss = likely.find(row => row.code === lot.code && Date.parse(row.at) === deadline);
+      if (!loss) continue;
+      const step = latest.unit === "EACH" ? 1 : 10;
+      batches.push({
+        code: lot.code, at: loss.at, stock: lot.quantity.toDecimalPlaces(6).toFixed(), leftover: loss.quantity,
+        quantity: Decimal.min(lot.quantity.minus(kept), loss.quantity).div(step).floor().mul(step).toFixed(),
+        unproven, passed: use?.passed ?? 0, tested: use?.tested ?? 0, record: use?.record ?? "",
+      });
     }
-    kept = known ? Decimal.min(lot.quantity, Decimal.max(0, kept)) : lot.quantity;
-    earlier.push({ deadline, kept });
-    const loss = likely.find(row => row.code === lot.code && Date.parse(row.at) === deadline);
-    if (!loss) continue;
-    const step = latest.unit === "EACH" ? 1 : 10;
-    batches.push({
-      code: lot.code, at: loss.at, leftover: loss.quantity,
-      quantity: Decimal.min(lot.quantity.minus(kept), loss.quantity).div(step).floor().mul(step).toFixed(),
-      unproven, passed: use?.passed ?? 0, tested: use?.tested ?? 0,
+    return batches;
+  };
+  const batches = plan(1);
+  let previous = batches;
+  for (const factor of busier) {
+    const { expired } = drawOldestFirst(left, at, Infinity, perMs.mul(factor));
+    previous = plan(factor).map((batch, index) => {
+      const loss = expired.find(row => row.lot.code === batch.code && row.at === Date.parse(batch.at));
+      const leftover = Decimal.min(previous[index].leftover, loss?.quantity ?? 0), step = latest.unit === "EACH" ? 1 : 10;
+      return { ...batch, leftover: leftover.toDecimalPlaces(6).toFixed(), quantity: Decimal.min(previous[index].quantity, batch.quantity, leftover.div(step).floor().mul(step)).toFixed() };
     });
+    previous.forEach(({ leftover, quantity }, index) => { (batches[index].busier ??= []).push({ leftover, quantity }); });
   }
   return batches.length ? { state: "ready", days, batches } : null;
 }

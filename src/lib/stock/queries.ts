@@ -8,7 +8,8 @@ import { scope, stockTransaction } from "./transaction";
 import type { Lot } from "./fefo";
 import { OUTLOOK_MAX_AGE_DAYS, OUTLOOK_WINDOW_DAYS, stockOutlook, type StockNow } from "./outlook";
 import { outlookFilters, outlookRow, outlookSorts, selectOutlook, type OutlookFilter, type OutlookSort } from "./outlook-list";
-import { surplusAdvice } from "./surplus";
+import { SURPLUS_HISTORY_DAYS, surplusAdvice } from "./surplus";
+import { BUSY_FACTORS, forecastable, surplusItem, type BatchFacts, type SurplusView } from "./surplus-list";
 import { INGREDIENT_PAGE_SIZE } from "./ingredient-selection";
 import { buildCountPlan, type CountArea } from "./count-plan";
 
@@ -256,6 +257,55 @@ export async function outlookList(c: InventoryContext, search: URLSearchParams) 
     ]);
     const rows = latest.map(({ check, outlook }) => outlookRow({ productId: check.productId, unit: check.unit, name: check.product.name, categoryId: check.product.categoryId, checkedAt: check.endAt }, outlook, asOf));
     return { ...selectOutlook(rows, filter), uncounted, asOf: asOf.toISOString() };
+  }, "read");
+}
+const likelyLosses = (outlook: ReturnType<typeof stockOutlook>) => outlook.state === "ready" ? outlook.losses.filter(loss => loss.likely) : [];
+/** Every ingredient that may have food left over. Only those read the longer history the safe amount needs. */
+export async function surplusList(c: InventoryContext): Promise<SurplusView> {
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const s = scope(fresh), asOf = new Date();
+    const [{ current, latest }, uncounted] = await Promise.all([
+      forecasts(tx, fresh, asOf),
+      tx.product.count({ where: { organisationId: fresh.organisationId, batches: { some: s }, observations: { none: s } } }),
+    ]);
+    const atRisk = latest.filter(({ outlook }) => likelyLosses(outlook).length);
+    const codes = [...new Set(atRisk.flatMap(({ outlook }) => likelyLosses(outlook).map(loss => loss.code)))];
+    const [checks, batches, sealed] = atRisk.length ? await Promise.all([
+      tx.consumptionObservation.findMany({
+        where: { ...s, productId: { in: [...new Set(atRisk.map(({ check }) => check.productId))] }, OR: [{ id: { in: atRisk.map(({ check }) => check.id) } }, { startAt: { gte: new Date(asOf.getTime() - SURPLUS_HISTORY_DAYS * 86_400_000) } }] },
+        select: { productId: true, unit: true, startAt: true, endAt: true, closingQuantity: true, totalConsumptionQuantity: true, dataQuality: true, qualityFlags: true, stockout: true },
+      }),
+      tx.inventoryBatch.findMany({
+        where: { ...s, internalCode: { in: codes } },
+        select: { id: true, internalCode: true, trackingMode: true, bulkAvailableQuantity: true, printedDeadlineAt: true, totalPurchaseCost: true, receivedQuantity: true, currency: true, expiryAction: { select: { kind: true, status: true, quantity: true, revision: true } } },
+      }),
+      tx.inventoryContainer.groupBy({ by: ["batchId"], where: { ...s, batch: { internalCode: { in: codes } }, state: "SEALED", disposition: "ACCEPTED", remainingQuantity: { gt: 0 } }, _sum: { remainingQuantity: true } }),
+    ]) : [[], [], []];
+    const histories = Map.groupBy(checks, check => `${check.productId}/${check.unit}`), records = new Map(batches.map(batch => [batch.internalCode, batch]));
+    const unopened = new Map(sealed.map(row => [row.batchId, row._sum.remainingQuantity]));
+    const facts = (code: string, at: string): BatchFacts | undefined => {
+      const batch = records.get(code);
+      if (!batch) return undefined;
+      const { expiryAction: plan, totalPurchaseCost: cost } = batch;
+      return {
+        id: batch.id, plan: plan && { ...plan, quantity: plan.quantity.toFixed() },
+        unitCost: cost !== null && batch.currency === fresh.currency && batch.receivedQuantity.gt(0) ? cost.div(batch.receivedQuantity).toFixed() : null,
+        // Plans accept only unopened stock. Opened stock has its own, earlier deadline.
+        eligible: batch.printedDeadlineAt?.getTime() !== Date.parse(at) ? "0" : batch.trackingMode === "BULK" ? batch.bulkAvailableQuantity.toFixed() : unopened.get(batch.id)?.toFixed() ?? "0",
+      };
+    };
+    const items = atRisk.flatMap(({ check, outlook }) => surplusItem(
+      { productId: check.productId, unit: check.unit, name: check.product.name, categoryId: check.product.categoryId, checkedAt: check.endAt }, outlook,
+      surplusAdvice(histories.get(`${check.productId}/${check.unit}`)!, current(check.productId, check.unit), asOf, outlook, BUSY_FACTORS), facts) ?? []);
+    const checked = latest.filter(({ outlook }) => forecastable(outlook)).length, empty = latest.filter(({ outlook }) => outlook.state === "unavailable" && outlook.reason === "out_of_stock").length;
+    return { items, asOf: asOf.toISOString(), currency: fresh.currency, checked, waiting: latest.length - checked - empty + uncounted };
+  }, "read");
+}
+/** The dashboard's headline: batches likely to pass their use-by unused. */
+export async function predictedSurplus(c: InventoryContext, asOf: Date) {
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const { latest } = await forecasts(tx, fresh, asOf);
+    return { checked: latest.filter(({ outlook }) => forecastable(outlook)).length, batches: new Set(latest.flatMap(({ outlook }) => likelyLosses(outlook).map(loss => loss.code))).size };
   }, "read");
 }
 export async function savePolicy(c: InventoryContext, value: unknown) {

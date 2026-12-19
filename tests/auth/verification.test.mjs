@@ -30,7 +30,7 @@ const { getDashboardSummary } = await import("../../src/lib/dashboard/summary.ts
 const user = { id: "verification-test", email: "verification@example.invalid", name: "Verification test", emailVerified: false };
 const endpoints = [
   "stock/movements", "stock/balances", "stock/options", "stock/reconciliations",
-  "stock/reconciliations/[id]", "stock/consumption", "stock/usage", "stock/outlook", "stock/policies", "stock/count-plan",
+  "stock/reconciliations/[id]", "stock/consumption", "stock/usage", "stock/outlook", "stock/surplus", "stock/policies", "stock/count-plan",
   "organisations", "organisations/[id]", "active-location", "restaurant-locations",
   "products", "suppliers", "storage-locations", "stock-registrations", "stock-imports",
   "expiry-actions/[id]", "redistribution/candidates", "redistribution/offers",

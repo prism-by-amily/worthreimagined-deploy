@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { stockOutlook } from "../../src/lib/stock/outlook.ts";
 import { Decimal } from "../../src/lib/inventory/quantities.ts";
-import { sampleKitchen } from "../../src/lib/stock/sample-kitchen.ts";
+import { sampleKitchen, sampleSurplus } from "../../src/lib/stock/sample-kitchen.ts";
 
 // Render the actual card in Node; only CSS-module names need a stand-in.
 registerHooks({
@@ -115,10 +115,31 @@ test("only a proven safe amount can start a plan, and the sample kitchen links t
   assert.match(card(3), /still learning\. It has 9 of the 14 days/);
   for (const index of kitchen.keys()) assert.doesNotMatch(card(index, true), /expiry-management/);
   const page = renderToStaticMarkup(createElement(SampleKitchen, { ingredients: kitchen, asOf: "2026-12-18T15:00:00Z", timeZone: "Europe/London" }));
-  assert.match(page, /Sample data/); assert.match(page, /<strong>6<\/strong><span>All ingredients/); assert.match(page, /1–6 of 6/);
+  assert.match(page, /Sample data/); assert.match(page, /<strong>8<\/strong><span>All ingredients/); assert.match(page, /1–8 of 8/);
   for (const { name } of kitchen) assert(page.includes(`<strong>${name}</strong>`), name);
   // Details stay closed until someone opens an ingredient.
   assert.doesNotMatch(page, /safe to give away<\/strong>/);
+});
+
+test("the surplus page explains each amount and offers a plan only where one is allowed", async () => {
+  const { SurplusBoard } = await import("../../src/components/stock/surplus-board.tsx");
+  const { SurplusDetails } = await import("../../src/components/stock/surplus-details.tsx");
+  const view = JSON.parse(JSON.stringify(sampleSurplus(new Date("2026-12-18T15:00:00Z"), "Europe/London"))), timeZone = "Europe/London";
+  const access = { locationId: "kitchen", canManage: true }, find = name => view.items.find(item => item.name === name);
+  const board = renderToStaticMarkup(createElement(SurplusBoard, { view, categories: [], timeZone, access, onSaved() {} }));
+  for (const text of ["3 ingredients have food to spare", "How busy will you be?", "50% busier", "What stands out", "Plan Greek yoghurt first", "1.96 kg is spare, with a use-by of", "safe, over 2 batches", "Safe to give away", "Still learning", "1 batch has no cost"]) assert(board.includes(text), text);
+  assert.equal((board.match(/type="radio"/g) ?? []).length, 4); assert.doesNotMatch(board, /quieter|NaN|Infinity|undefined/);
+  const details = (item, level = 0, who = access) => renderToStaticMarkup(createElement(SurplusDetails, { item, category: "Meat", level, onLevel() {}, asOf: view.asOf, timeZone, access: who, onSaved() {} }));
+  const chicken = details(find("Chicken thighs"));
+  assert.match(chicken, /<strong>6.75 kg<\/strong> safe to give away/); assert.match(chicken, /Kept back for busy days/); assert.match(chicken, /of 48<\/strong> times/);
+  assert.match(chicken, /type="range"[^>]*max="6750"/); assert.match(chicken, /Plan to give away 6.75 kg/); assert.match(chicken, /Check the food/);
+  // A busier setting lowers the most someone can choose.
+  const most = html => Number(html.match(/type="range"[^>]*max="(\d+)"/)[1]); assert(most(details(find("Chicken thighs"), 2)) < 6750);
+  assert.doesNotMatch(details(find("Chicken thighs"), 0, { locationId: "kitchen", canManage: false }), /<form/);
+  const milk = details(find("Whole milk")); assert.match(milk, /None<\/strong> to give away yet/); assert.match(milk, /past counts are a poor guide/); assert.doesNotMatch(milk, /<form/);
+  assert.match(details(find("Baby spinach")), /Start a stock check/); assert.match(details(find("Cherry tomatoes")), /9 of 14 days counted/);
+  const planned = { ...find("Chicken thighs") }; planned.batches = [{ ...planned.batches[0], id: "b", plan: { kind: "REDISTRIBUTE", status: "PLANNED", quantity: "3000", revision: 1 } }];
+  const open = details(planned); assert.match(open, /3 kg<\/strong> of this batch is planned for redistribution\./); assert.doesNotMatch(open, /more than is spare/); assert.match(details(planned, 3), /more than is spare if you’re 50% busier/); assert.match(open, /href="\/redistribution"/); assert.doesNotMatch(open, /<form/);
 });
 
 const { StockCountEntry } = await import("../../src/components/stock/stock-count-entry.tsx");

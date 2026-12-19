@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { inventoryRequest, messageFor, STOCK_UPDATED_EVENT } from "@/components/inventory/client-api";
+import { inventoryRequest, messageFor } from "@/components/inventory/client-api";
 import { OUTLOOK_PAGE_SIZE, type OutlookFilter, type OutlookSort } from "@/lib/stock/outlook-list";
 import type { Options, OutlookListView } from "@/lib/stock/views";
 import { IngredientDrawer, type Selected } from "./ingredient-drawer";
 import { OutlookControls, OutlookTiles } from "./outlook-filters";
 import { OutlookList } from "./outlook-list";
 import { Pagination, StockFrame } from "./shared";
+import { useStockRefresh } from "./use-stock-refresh";
 import shared from "./stock.module.css";
 import styles from "./outlook.module.css";
 
@@ -42,21 +43,8 @@ export function ConsumptionWorkspace({ options }: { options: Options }) {
       .catch(cause => { if (!controller.signal.aborted) setError({ key, message: messageFor(cause) }); });
     return () => controller.abort();
   }, [key, refresh]);
-
-  useEffect(() => {
-    const update = () => { if (document.visibilityState === "visible") setRefresh(value => value + 1); };
-    const changed = (event: StorageEvent) => { if (event.key === STOCK_UPDATED_EVENT) update(); };
-    window.addEventListener(STOCK_UPDATED_EVENT, update);
-    window.addEventListener("storage", changed);
-    window.addEventListener("focus", update);
-    document.addEventListener("visibilitychange", update);
-    return () => {
-      window.removeEventListener(STOCK_UPDATED_EVENT, update);
-      window.removeEventListener("storage", changed);
-      window.removeEventListener("focus", update);
-      document.removeEventListener("visibilitychange", update);
-    };
-  }, []);
+  const reload = useCallback(() => setRefresh(value => value + 1), []);
+  useStockRefresh(reload);
 
   const data = result?.data;
   const failed = error?.key === key;
