@@ -1,0 +1,272 @@
+import "server-only";
+import { Prisma } from "@/generated/prisma/client";
+import type { InventoryContext } from "@/lib/inventory/context";
+import { uuid } from "@/lib/inventory/validation";
+import { InventoryError } from "@/lib/inventory/errors";
+import { aggregateObservations, instant, movementTypes, object, only } from "./domain";
+import { scope, stockTransaction } from "./transaction";
+import type { Lot } from "./fefo";
+import { OUTLOOK_MAX_AGE_DAYS, OUTLOOK_WINDOW_DAYS, stockOutlook, type StockNow } from "./outlook";
+import { outlookFilters, outlookRow, outlookSorts, selectOutlook, type OutlookFilter, type OutlookSort } from "./outlook-list";
+import { surplusAdvice } from "./surplus";
+import { INGREDIENT_PAGE_SIZE } from "./ingredient-selection";
+import { buildCountPlan, type CountArea } from "./count-plan";
+
+export function pageNumber(search: URLSearchParams) {
+  const n = Number(search.get("page") ?? "1");
+  if (!Number.isSafeInteger(n) || n < 1 || n > 10000) throw new InventoryError(422, "Choose a valid page.");
+  return n;
+}
+function range(search: URLSearchParams) {
+  const from = search.get("from"), to = search.get("to");
+  const start = from ? instant(from) : undefined, end = to ? instant(to) : undefined;
+  if (start && end && start >= end) throw new InventoryError(422, "Period end must follow its start.");
+  return { start, end };
+}
+export async function stockOptions(c: InventoryContext, search: URLSearchParams) {
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const s = scope(fresh), q = (search.get("q") ?? "").trim().slice(0,150), page = pageNumber(search), asOf = new Date();
+    const categoryId = search.get("categoryId");
+    const base: Prisma.ProductWhereInput = { organisationId: fresh.organisationId, batches: { some: s } };
+    const [categories, storage, policies, lastChecks] = await Promise.all([
+      tx.productCategory.findMany({ where: { organisationId: fresh.organisationId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+      tx.storageLocation.findMany({ where: s, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+      tx.ingredientCheckPolicy.findMany({ where: s }),
+      tx.consumptionObservation.groupBy({ by: ["productId"], where: s, _max: { endAt: true } }),
+    ]);
+    const frequency = new Map(policies.map(policy => [policy.productId, policy.frequencyHours]));
+    const checked = new Map(lastChecks.map(check => [check.productId, check._max.endAt]));
+    const where: Prisma.ProductWhereInput = { ...base, ...(categoryId ? { categoryId: uuid(categoryId, "category") } : {}), ...(q ? { name: { contains: q, mode: "insensitive" } } : {}) };
+    const [products, total, all] = await Promise.all([
+      tx.product.findMany({ where, select: { id: true, name: true, categoryId: true }, orderBy: [{ name: "asc" }, { id: "asc" }], take: INGREDIENT_PAGE_SIZE, skip: (page-1)*INGREDIENT_PAGE_SIZE }),
+      tx.product.count({ where }), tx.product.count({ where: base }),
+    ]);
+    return { products: products.map(p => ({ ...p, frequencyHours: frequency.get(p.id) ?? null, lastCheck: checked.get(p.id) ?? null })), categories, storage, total, page, summary: { all }, canWrite: fresh.canRegisterStock, canManage: fresh.canManage, locationId: fresh.locationId, timeZone: fresh.timeZone, asOf: asOf.toISOString() };
+  }, "read");
+}
+export async function balances(c: InventoryContext, search: URLSearchParams) {
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const page = pageNumber(search), q = (search.get("q") ?? "").slice(0,150);
+    const productId = search.get("productId"), categoryId = search.get("categoryId"), storageId = search.get("storageId"), expiry = search.get("expiry");
+    const where: Prisma.InventoryBatchWhereInput = { ...scope(fresh), ...(productId ? { productId: uuid(productId,"ingredient") } : {}), ...(categoryId ? { product: { categoryId: uuid(categoryId,"category") } } : {}), ...(q ? { OR: [{ product: { name: { contains: q, mode: "insensitive" } } }, { manufacturerBatchNumber: { contains: q, mode: "insensitive" } }, { internalCode: { contains: q, mode: "insensitive" } }] } : {}) };
+    if (storageId) where.AND = [{ OR: [{ storageLocationId: uuid(storageId,"storage") }, { quarantineStorageLocationId: storageId }, { containers: { some: { storageLocationId: storageId } } }] }];
+    if (expiry) {
+      if (!["expired", "next7", "unknown"].includes(expiry)) throw new InventoryError(422, "Choose a valid expiry filter.");
+      const deadline = expiry === "unknown" ? null : expiry === "expired" ? { lte: new Date() } : { gt: new Date(), lte: new Date(Date.now()+7*86400000) };
+      where.AND = [...(Array.isArray(where.AND) ? where.AND : []), { OR: [{ trackingMode: "BULK", printedDeadlineAt: deadline }, { trackingMode: "PACKAGED", containers: { some: { effectiveDeadlineAt: deadline } } }] }];
+    }
+    const [items, total] = await Promise.all([tx.inventoryBatch.findMany({ where, include: { product: { select: { id: true, name: true, categoryId: true } }, storage: { select: { name: true } }, quarantineStorage: { select: { name: true } }, containers: { orderBy: { serial: "asc" } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 25, skip: (page-1)*25 }), tx.inventoryBatch.count({ where })]);
+    return { items, total, page };
+  }, "read");
+}
+export async function movementHistory(c: InventoryContext, search: URLSearchParams) {
+  return stockTransaction(c,c.locationId,async (tx,fresh) => {
+    const page=pageNumber(search), q=(search.get("q")??"").slice(0,150), type=search.get("type"), productId=search.get("productId"), {start,end}=range(search);
+    if(type && !movementTypes.includes(type as typeof movementTypes[number])) throw new InventoryError(422,"Choose a valid movement type.");
+    const where: Prisma.StockMovementWhereInput={...scope(fresh), ...(type?{transactionType:type as typeof movementTypes[number]}:{}), ...(productId?{batch:{productId:uuid(productId,"ingredient")}}:{}), ...(start||end?{occurredAt:{gte:start,lte:end}}:{}), ...(q?{OR:[{referenceId:{contains:q,mode:"insensitive"}},{reason:{contains:q,mode:"insensitive"}},{batch:{product:{name:{contains:q,mode:"insensitive"}}}},{batch:{manufacturerBatchNumber:{contains:q,mode:"insensitive"}}}]}:{})};
+    const [items,total]=await Promise.all([tx.stockMovement.findMany({where,include:{batch:{select:{productId:true,internalCode:true,manufacturerBatchNumber:true,product:{select:{name:true}}}}},orderBy:[{occurredAt:"desc"},{id:"desc"}],skip:(page-1)*50,take:50}),tx.stockMovement.count({where})]);
+    return {items,total,page};
+  },"read");
+}
+export async function reconciliationHistory(c: InventoryContext, search: URLSearchParams) {
+  return stockTransaction(c,c.locationId,async(tx,fresh)=>{
+    const page=pageNumber(search), status=search.get("status");
+    if(status && !["DRAFT","SUBMITTED","APPROVED","CANCELLED"].includes(status))throw new InventoryError(422,"Choose a valid stock check status.");
+    const where: Prisma.StockReconciliationWhereInput={...scope(fresh),...(status?{status:status as "DRAFT"|"SUBMITTED"|"APPROVED"|"CANCELLED"}:{})};
+    const [items,total]=await Promise.all([tx.stockReconciliation.findMany({where,orderBy:[{createdAt:"desc"},{id:"desc"}],take:25,skip:(page-1)*25,include:{_count:{select:{items:true}}}}),tx.stockReconciliation.count({where})]);
+    const ids=items.map(item=>item.id), productIds=[...new Set(items.flatMap(item=>item.productIds))];
+    const [products,counted]=await Promise.all([
+      tx.product.findMany({where:{organisationId:fresh.organisationId,id:{in:productIds}},select:{id:true,name:true}}),
+      tx.stockReconciliationItem.groupBy({by:["reconciliationId"],where:{...scope(fresh),reconciliationId:{in:ids},actualQuantity:{not:null}},_count:{_all:true}}),
+    ]);
+    const names=new Map(products.map(product=>[product.id,product.name]));
+    return {items:items.map(item=>({...item,productNames:item.productIds.flatMap(id=>names.get(id)??[]).sort((a,b)=>a.localeCompare(b,"en-GB")),rowCount:item._count.items,countedRows:counted.find(row=>row.reconciliationId===item.id)?._count._all??0})),total,page};
+  },"read");
+}
+export async function consumptionHistory(c: InventoryContext, search: URLSearchParams) {
+  return stockTransaction(c,c.locationId,async(tx,fresh)=>{
+    const page=pageNumber(search), productId=search.get("productId"), {start,end}=range(search), period=search.get("period")??"weekly", quality=search.get("quality")??"all";
+    if(!["daily","weekly","custom"].includes(period))throw new InventoryError(422,"Choose daily, weekly or custom aggregation.");
+    if(!["all","ESTIMATED","NEEDS_REVIEW","BASELINE"].includes(quality))throw new InventoryError(422,"Choose a valid consumption category.");
+    // The check timeline filters by count date. Other API consumers retain whole
+    // observation periods; the original calculation boundaries are never changed.
+    const checkTimeline=search.get("groupBy")==="ingredient";
+    const where: Prisma.ConsumptionObservationWhereInput={...scope(fresh),...(productId?{productId:uuid(productId,"ingredient")}:{}),...(checkTimeline?{endAt:{...(start?{gte:start}:{}),...(end?{lte:end}:{})}}:{...(start?{startAt:{gte:start}}:{}),...(end?{endAt:{lte:end}}:{})})};
+    // Category selection filters history across every page. Trends and category
+    // counts still describe the full ingredient/date selection.
+    const historyWhere: Prisma.ConsumptionObservationWhereInput={...where,...(quality!=="all"?{dataQuality:quality as "ESTIMATED"|"NEEDS_REVIEW"|"BASELINE"}:{})};
+    const [items,total,all]=await Promise.all([tx.consumptionObservation.findMany({where:historyWhere,include:{product:{select:{name:true}}},orderBy:[{endAt:"desc"},{id:"desc"}],take:50,skip:(page-1)*50}),tx.consumptionObservation.count({where:historyWhere}),tx.consumptionObservation.findMany({where,include:{product:{select:{name:true}}},orderBy:{endAt:"asc"},take:5001})]);
+    if(all.length>5000)throw new InventoryError(422,"Narrow the ingredient or date range to aggregate at most 5,000 observations.");
+    const aggregation=aggregateObservations(all,period as "daily"|"weekly"|"custom",fresh.timeZone);
+    const ingredientMap = new Map<string, { productId: string; unit: (typeof all)[number]["unit"]; name: string; items: typeof all }>();
+    if(search.get("groupBy")==="ingredient") for(const row of all) {
+      const key=`${row.productId}/${row.unit}`;
+      const group=ingredientMap.get(key)??{productId:row.productId,unit:row.unit,name:row.product.name,items:[]};
+      group.items.unshift(row);
+      ingredientMap.set(key,group);
+    }
+    const ingredients=[...ingredientMap.values()].sort((a,b)=>a.name.localeCompare(b.name,"en-GB",{sensitivity:"base",numeric:true})||a.productId.localeCompare(b.productId)||a.unit.localeCompare(b.unit));
+    const selected=ingredients.slice((page-1)*12,page*12), asOf=new Date();
+    const current=checkTimeline && selected.length ? await stockNow(tx,fresh,asOf,[...new Set(selected.map(item=>item.productId))]) : null;
+    return {...(checkTimeline?{ingredients:selected.map(ingredient=>{const now=current!(ingredient.productId,ingredient.unit),outlook=stockOutlook(ingredient.items,now,asOf,fresh.timeZone,!!start||!!end||quality!=="all");return {...ingredient,outlook,surplus:surplusAdvice(ingredient.items,now,asOf,outlook)};}),ingredientTotal:ingredients.length,ingredientPageSize:12}:{}),items,total,page,aggregation,completeness:{baseline:all.filter(o=>o.dataQuality==="BASELINE").length,estimated:all.filter(o=>o.dataQuality==="ESTIMATED").length,needsReview:all.filter(o=>o.dataQuality==="NEEDS_REVIEW").length},timeZone:fresh.timeZone};
+  },"read");
+}
+type LotRow = { productId: string; unit: string; code: string; kind: Lot["kind"]; deadline: Date | null; arrivedAt: Date; available: Prisma.Decimal; held: Prisma.Decimal };
+/**
+ * Current stock by batch and deadline, for every ingredient or a chosen few, in two
+ * queries. Balances already equal the last count plus later movements, so the
+ * forecast never replays the ledger.
+ */
+async function stockNow(tx: Prisma.TransactionClient, c: InventoryContext, asOf: Date, productIds?: string[]) {
+  const ids = productIds ? Prisma.sql`AND b.product_id IN (${Prisma.join(productIds.map(id => Prisma.sql`${id}::uuid`))})` : Prisma.empty;
+  const batches = Prisma.sql`b.organisation_id=${c.organisationId}::uuid AND b.restaurant_location_id=${c.locationId}::uuid ${ids}`;
+  const [lots, used] = await Promise.all([
+    tx.$queryRaw<LotRow[]>(Prisma.sql`
+      SELECT s.product_id AS "productId", s.unit::text AS unit, s.code, s.deadline, r.received_at AS "arrivedAt", s.available, s.held,
+        CASE WHEN s.opened OR (s.date_type='USE_BY' AND s.deadline IS NOT NULL) THEN 'use_by'
+          WHEN s.date_type='BEST_BEFORE' AND s.deadline IS NOT NULL THEN 'best_before'
+          WHEN s.date_type='NOT_APPLICABLE' THEN 'none' ELSE 'unknown' END AS kind
+      FROM (
+        SELECT b.receipt_id, b.product_id, b.unit, b.internal_code AS code, b.date_type, b.printed_deadline_at AS deadline, false AS opened,
+          b.bulk_available_quantity AS available, b.bulk_quarantined_quantity AS held
+        FROM inventory_batches b
+        WHERE ${batches} AND b.tracking_mode='BULK' AND (b.bulk_available_quantity > 0 OR b.bulk_quarantined_quantity > 0)
+        UNION ALL
+        SELECT b.receipt_id, b.product_id, b.unit, b.internal_code, b.date_type, i.effective_deadline_at,
+          COALESCE(i.after_opening_deadline_at <= i.effective_deadline_at, false),
+          COALESCE(SUM(i.remaining_quantity) FILTER (WHERE i.disposition='ACCEPTED'), 0),
+          COALESCE(SUM(i.remaining_quantity) FILTER (WHERE i.disposition='QUARANTINED'), 0)
+        FROM inventory_batches b JOIN inventory_containers i ON i.batch_id=b.id AND i.organisation_id=b.organisation_id AND i.restaurant_location_id=b.restaurant_location_id
+        WHERE ${batches} AND b.tracking_mode='PACKAGED' AND i.remaining_quantity > 0
+        GROUP BY b.id, i.effective_deadline_at, 7
+      ) s JOIN stock_receipts r ON r.id=s.receipt_id
+    `),
+    // Use recorded since the last count has left those balances already. Older
+    // counts are never projected, so only the recent part of the ledger is read.
+    tx.$queryRaw<{ productId: string; unit: string; quantity: Prisma.Decimal }[]>(Prisma.sql`
+      SELECT b.product_id AS "productId", b.unit::text AS unit, SUM(m.quantity) AS quantity
+      FROM stock_movements m
+      JOIN inventory_batches b ON b.id=m.batch_id AND ${batches}
+      JOIN (
+        SELECT product_id, unit, MAX(end_at) AS counted_at FROM consumption_observations
+        WHERE organisation_id=${c.organisationId}::uuid AND restaurant_location_id=${c.locationId}::uuid GROUP BY product_id, unit
+      ) l ON l.product_id=b.product_id AND l.unit=b.unit
+      WHERE m.organisation_id=${c.organisationId}::uuid AND m.restaurant_location_id=${c.locationId}::uuid
+        AND m.transaction_type='CONSUMPTION' AND m.affects_stock
+        AND m.occurred_at > l.counted_at AND m.occurred_at > ${new Date(asOf.getTime() - OUTLOOK_MAX_AGE_DAYS * 86_400_000)}
+        AND NOT EXISTS (SELECT 1 FROM stock_movements undo WHERE undo.compensates_movement_id=m.id)
+      GROUP BY b.product_id, b.unit
+    `),
+  ]);
+  const stock = new Map<string, StockNow>();
+  const entry = (productId: string, unit: string) => {
+    const key = `${productId}/${unit}`, found = stock.get(key) ?? { lots: [], held: new Prisma.Decimal(0), recordedUse: new Prisma.Decimal(0) };
+    stock.set(key, found);
+    return found;
+  };
+  for (const row of lots) {
+    const item = entry(row.productId, row.unit);
+    item.held = item.held.plus(row.held);
+    if (row.available.gt(0)) item.lots.push({ code: row.code, quantity: row.available, deadline: row.deadline?.getTime() ?? null, kind: row.kind, arrivedAt: row.arrivedAt.getTime() });
+  }
+  for (const row of used) entry(row.productId, row.unit).recordedUse = row.quantity;
+  return (productId: string, unit: string) => entry(productId, unit);
+}
+/** The forecast for every counted ingredient. Reads each latest check plus the forecast window, never full histories. */
+async function forecasts(tx: Prisma.TransactionClient, c: InventoryContext, asOf: Date) {
+  const s = scope(c);
+  const latest = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT DISTINCT ON (product_id, unit) id FROM consumption_observations
+    WHERE organisation_id=${c.organisationId}::uuid AND restaurant_location_id=${c.locationId}::uuid
+    ORDER BY product_id, unit, end_at DESC, id DESC
+  `);
+  const [checks, current] = await Promise.all([
+    tx.consumptionObservation.findMany({
+      where: { ...s, OR: [{ id: { in: latest.map(row => row.id) } }, { startAt: { gte: new Date(asOf.getTime() - OUTLOOK_WINDOW_DAYS * 86_400_000) } }] },
+      select: { id: true, productId: true, unit: true, startAt: true, endAt: true, closingQuantity: true, totalConsumptionQuantity: true, dataQuality: true, qualityFlags: true, stockout: true, product: { select: { name: true, categoryId: true } } },
+    }),
+    stockNow(tx, c, asOf),
+  ]);
+  const latestIds = new Set(latest.map(row => row.id));
+  const histories = new Map<string, typeof checks>();
+  for (const check of checks) {
+    const key = `${check.productId}/${check.unit}`, history = histories.get(key);
+    if (history) history.push(check); else histories.set(key, [check]);
+  }
+  return { current, latest: checks.filter(check => latestIds.has(check.id)).map(check => ({
+    check, outlook: stockOutlook(histories.get(`${check.productId}/${check.unit}`)!, current(check.productId, check.unit), asOf, c.timeZone),
+  })) };
+}
+/** Today's counts for the whole kitchen. Read only; the rota is worked out, never stored. */
+export async function countPlan(c: InventoryContext) {
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const s = scope(fresh), asOf = new Date();
+    const batches = Prisma.sql`b.organisation_id=${fresh.organisationId}::uuid AND b.restaurant_location_id=${fresh.locationId}::uuid`;
+    const [forecast, policies, open, places, sizes] = await Promise.all([
+      forecasts(tx, fresh, asOf),
+      tx.ingredientCheckPolicy.findMany({ where: s, select: { productId: true, frequencyHours: true } }),
+      tx.stockReconciliation.findMany({ where: { ...s, status: { in: ["DRAFT", "SUBMITTED"] } }, select: { productIds: true } }),
+      // Only ingredients with stock are counted. The area holding most of their lots comes first.
+      tx.$queryRaw<{ productId: string; unit: string; name: string; areaId: string | null; areaName: string | null }[]>(Prisma.sql`
+        SELECT p.id AS "productId", s.unit::text AS unit, p.name, l.id AS "areaId", l.name AS "areaName"
+        FROM (
+          SELECT b.product_id, b.unit, b.storage_location_id AS area_id FROM inventory_batches b WHERE ${batches} AND b.tracking_mode='BULK' AND b.bulk_available_quantity > 0
+          UNION ALL
+          SELECT b.product_id, b.unit, b.quarantine_storage_location_id FROM inventory_batches b WHERE ${batches} AND b.tracking_mode='BULK' AND b.bulk_quarantined_quantity > 0
+          UNION ALL
+          SELECT b.product_id, b.unit, i.storage_location_id FROM inventory_batches b
+          JOIN inventory_containers i ON i.batch_id=b.id AND i.organisation_id=b.organisation_id AND i.restaurant_location_id=b.restaurant_location_id
+          WHERE ${batches} AND b.tracking_mode='PACKAGED' AND i.remaining_quantity > 0
+        ) s JOIN products p ON p.id=s.product_id LEFT JOIN storage_locations l ON l.id=s.area_id
+        GROUP BY p.id, s.unit, p.name, l.id, l.name ORDER BY p.id, l.id IS NULL, COUNT(*) DESC, l.name
+      `),
+      // A check lists every batch and container an ingredient has ever had here.
+      tx.$queryRaw<{ productId: string; batches: number; rows: number }[]>(Prisma.sql`
+        SELECT b.product_id AS "productId", COUNT(DISTINCT b.id)::int AS batches, SUM(CASE WHEN b.tracking_mode='BULK' THEN 2 WHEN i.id IS NULL THEN 0 ELSE 1 END)::int AS rows
+        FROM inventory_batches b LEFT JOIN inventory_containers i ON b.tracking_mode='PACKAGED' AND i.batch_id=b.id AND i.organisation_id=b.organisation_id AND i.restaurant_location_id=b.restaurant_location_id
+        WHERE ${batches} GROUP BY b.product_id
+      `),
+    ]);
+    const counted = new Map(forecast.latest.map(row => [`${row.check.productId}/${row.check.unit}`, row]));
+    const hours = new Map(policies.map(row => [row.productId, row.frequencyHours])), size = new Map(sizes.map(row => [row.productId, row]));
+    const stocked = new Map<string, { unit: string; name: string; areas: CountArea[] }>();
+    for (const row of places) {
+      const item = stocked.get(row.productId) ?? { unit: row.unit, name: row.name, areas: [] };
+      stocked.set(row.productId, item);
+      if (row.areaId && !item.areas.some(area => area.id === row.areaId)) item.areas.push({ id: row.areaId, name: row.areaName! });
+    }
+    const items = [...stocked].map(([productId, { unit, name, areas }]) => {
+      const last = counted.get(`${productId}/${unit}`), { batches: lots = 1, rows = 1 } = size.get(productId) ?? {};
+      return { productId, name, areas, lots: forecast.current(productId, unit).lots, outlook: last?.outlook ?? null, lastCheck: last?.check.endAt ?? null, everyHours: hours.get(productId) ?? null, batches: lots, rows };
+    });
+    return buildCountPlan(items, new Set(open.flatMap(check => check.productIds)), asOf, fresh.timeZone);
+  }, "read");
+}
+/** One light row per counted ingredient. */
+export async function outlookList(c: InventoryContext, search: URLSearchParams) {
+  const status = search.get("status") ?? "", sort = search.get("sort") ?? "urgent", categoryId = search.get("categoryId");
+  if (status && !outlookFilters.includes(status as OutlookFilter)) throw new InventoryError(422, "Choose a valid stock outlook filter.");
+  if (!outlookSorts.includes(sort as OutlookSort)) throw new InventoryError(422, "Choose a valid sort order.");
+  const filter = { q: (search.get("q") ?? "").slice(0, 150), categoryId: categoryId ? uuid(categoryId, "category") : "", status: status as OutlookFilter | "", sort: sort as OutlookSort, page: pageNumber(search) };
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const s = scope(fresh), asOf = new Date();
+    const [{ latest }, uncounted] = await Promise.all([
+      forecasts(tx, fresh, asOf),
+      tx.product.count({ where: { organisationId: fresh.organisationId, batches: { some: s }, observations: { none: s } } }),
+    ]);
+    const rows = latest.map(({ check, outlook }) => outlookRow({ productId: check.productId, unit: check.unit, name: check.product.name, categoryId: check.product.categoryId, checkedAt: check.endAt }, outlook, asOf));
+    return { ...selectOutlook(rows, filter), uncounted, asOf: asOf.toISOString() };
+  }, "read");
+}
+export async function savePolicy(c: InventoryContext, value: unknown) {
+  const v=object(value);only(v,["expectedLocationId","productId","frequencyHours"]);
+  const automatic=v.frequencyHours===null;
+  if(!automatic&&(!Number.isSafeInteger(v.frequencyHours)||Number(v.frequencyHours)<1||Number(v.frequencyHours)>8760))throw new InventoryError(422,"Stock check frequency must be 1–8,760 hours.");
+  const productId=uuid(v.productId,"ingredient");
+  return stockTransaction(c,uuid(v.expectedLocationId,"restaurant"),async(tx,fresh)=>{
+    const s=scope(fresh);
+    if(!await tx.inventoryBatch.findFirst({where:{...s,productId}}))throw new InventoryError(404,"Ingredient not found at this restaurant.");
+    if(automatic){await tx.ingredientCheckPolicy.deleteMany({where:{...s,productId}});return {productId,frequencyHours:null};}
+    return tx.ingredientCheckPolicy.upsert({where:{organisationId_restaurantLocationId_productId:{...s,productId}},create:{...s,productId,frequencyHours:Number(v.frequencyHours),updatedBy:fresh.userId},update:{frequencyHours:Number(v.frequencyHours),updatedBy:fresh.userId}});
+  },"manage");
+}

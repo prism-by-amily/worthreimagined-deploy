@@ -7,6 +7,7 @@
     "node": ">=24.0.0 <27"
   },
   "scripts": {
+    "test:css-hmr": "node --experimental-transform-types --test tests/css-hmr.test.mjs",
     "test:auth": "node --experimental-transform-types --test tests/auth/client-session.test.mjs && node --conditions=react-server --experimental-transform-types --test tests/auth/verification.test.mjs tests/auth/verification-context.test.mjs",
     "test:neon": "node scripts/test-neon.ts",
     "test:inventory": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/inventory/unit.test.ts tests/inventory/csv-import.test.ts tests/inventory/expiry-management.test.ts tests/inventory/expiry-actions.test.ts tests/inventory/redistribution.test.ts",
@@ -23,7 +24,9 @@
     "db:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate",
-    "icons:generate": "node scripts/generate-icons.ts"
+    "icons:generate": "node scripts/generate-icons.ts",
+    "test:stock": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/stock/domain.test.ts tests/stock/outlook.test.ts tests/stock/fefo.test.ts tests/stock/surplus.test.ts tests/stock/outlook-list.test.ts tests/stock/count-plan.test.ts tests/stock/forecast-chart.test.ts tests/stock/count-entry.test.ts tests/stock/count-review.test.ts tests/stock/ingredient-selection.test.ts tests/stock/presentation.test.mjs tests/stock/refresh.test.mjs",
+    "test:stock:integration": "node scripts/stock-engine-dev.mjs test"
   },
   "dependencies": {
     "@js-temporal/polyfill": "^0.5.1",

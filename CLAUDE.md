@@ -1,0 +1,118 @@
+# CLAUDE.md
+
+@AGENTS.md
+
+Worth Reimagined is a restaurant stock app: stock registration, expiry management, physical counts with consumption estimates, and surplus redistribution. Stack: Next.js 16 App Router, React 19, TypeScript, Tailwind 4, Prisma 7, and Neon Postgres with Neon Auth.
+
+Deeper references:
+- `README.md`: behaviour and rollout history per feature. It grew by appending, so later sections override earlier ones (for example, email verification is now mandatory).
+- `docs/stock-engine.md`: stock ledger, counts, consumption maths, and the `/api/stock` contract. Read it before changing `src/lib/stock`.
+
+## Commands
+
+Use **Node 24** (`nvm use`). Node 26 satisfies `engines`, but it rejects `--experimental-transform-types`, so every test script except `test:neon` fails with `bad option` (exit 9).
+
+```sh
+npm run dev            # builds public/sw.js, then next dev on :3000
+npm run build          # prisma generate + service worker + next build
+npm run lint
+npm run typecheck      # prisma generate + tsc
+npm run test:auth      # these four suites need no database
+npm run test:inventory
+npm run test:stock
+npm run test:css-hmr
+```
+
+Run one test file (add `--conditions=react-server` if it imports `server-only` modules):
+
+```sh
+node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/stock/domain.test.ts
+```
+
+- Tests use `node:test`. `tests/inventory/register.mjs` resolves the `@/` alias and extensionless imports.
+- Test files are listed explicitly in `package.json`. Add new ones there or they won't run.
+- Dev and build deliberately pass `--webpack`. `next.config.ts` has a webpack-only CSS HMR patch, covered by `test:css-hmr`.
+
+## Database safety
+
+- **The documented Neon link (`.neon`) is the production branch.** Check which database the env files target before running `npm run dev`, `db:migrate`, `db:deploy`, `db:studio` or `test:neon`. Don't run migrations against production without explicit approval.
+- `scripts/*-dev.mjs` run against isolated Neon branches by overriding the connection in a child process; env files are untouched. Each has a hard-coded expiry and refuses to run after it:
+
+| Runner | Port | Branch expires (UTC) |
+| --- | --- | --- |
+| `inventory-dev.mjs` (`dev:inventory`, `test:inventory:integration`) | 3200 | 2026-12-11 18:00 |
+| `expiry-actions-dev.mjs`, `redistribution-dev.mjs` | 3210 | 2026-12-18 18:00 |
+| `stock-engine-dev.mjs` (`test:stock:integration`) | 3220 | 2026-12-23 18:00 |
+
+  Once expired, provision a new branch and update the host, branch ID and date in the script. Don't just remove the guard.
+- Runtime uses the pooled `DATABASE_URL`; Prisma migrations use `DATABASE_URL_UNPOOLED`. Migrations are a separate release step, never part of build or startup.
+- Some rules exist only in migration SQL, not in `schema.prisma`: check constraints, append-only triggers (`stock_movements`, `expiry_action_events`, `stock_reconciliation_events`), guards on submitted/approved counts, and receipt reconciliation. Read the SQL before changing those tables.
+- The Prisma client is generated into `src/generated/prisma` (gitignored). Use `@/generated/prisma/client` on the server, and `@/generated/prisma/browser` in code shared with the client.
+
+## Layout
+
+```text
+src/proxy.ts          Neon Auth middleware (Next's renamed middleware.ts)
+src/app/(public)      Landing and /auth/*
+src/app/(app)         Signed-in pages inside the app shell
+src/app/(scan)        Container page opened from printed QR labels
+src/app/api           Thin JSON route handlers
+src/lib/<domain>      Business logic: inventory, stock, expiry, redistribution, dashboard, auth
+src/components/<domain>  UI, styled with CSS modules and tokens from globals.css
+src/pwa               Service worker source; public/sw.js is generated
+workers/              README only, no worker exists yet
+```
+
+## Request flow
+
+```ts
+export async function POST(request: Request) { return handle(async () => {
+  const context = await activeContext();                    // session, verified email, location
+  const body = parseMovement(await input(request, 8000));   // same-origin, JSON, size limit, strict parse
+  const result = await recordMovement(context, body);       // transaction rechecks access
+  revalidateStock();
+  return json(result);                                      // private, no-store
+}); }
+```
+
+- `handle`, `input` and `json` are in `src/lib/inventory/http.ts`. Throw `InventoryError(status, message, fields)` for expected failures; clients receive `{ error, fields }`.
+- Pages call the `src/lib` services directly. Client components call the API through `inventoryRequest` (`src/components/inventory/client-api.ts`), which also tells open tabs to refresh after stock changes. A new stock-changing endpoint must be added to its path check.
+
+### Adding an API route
+
+1. If it has a new top-level prefix, add it to `publicRoutes` in `src/proxy.ts`. Otherwise signed-out clients get a login redirect instead of a JSON 401. "Public" there only means the handler does its own auth.
+2. Add it to `endpoints` in `tests/auth/verification.test.mjs`, which checks that unverified users get a 403 before any database access.
+
+New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigation.ts`.
+
+## Rules to preserve
+
+**Access**
+- Get the user from `verifiedUser()` or `requireInventoryUser()`. `currentUser()` does not check email verification.
+- Session checks bypass the cookie cache on purpose. On the client, use `getFreshSession()` after auth changes.
+- Never trust a user, organisation, role or calculated total sent by the client. The `worth_location` cookie is only a candidate, revalidated by `locationContext`.
+- Owners and admins manage every location in their organisation. Members need a `LocationMembership`, plus `canRegisterStock` to write.
+- Scope every query by `organisationId` **and** `restaurantLocationId` (catalogue tables by organisation only). Inaccessible records return 404, not 403.
+
+**Writes**
+- Stock changes use Serializable transactions with bounded retries, and recheck access inside the transaction. Use `stockTransaction` in `src/lib/stock/transaction.ts` for ledger and count work.
+- Retryable writes take a client request key plus payload hash: the same input replays the saved result, different input returns 409. Revision fields reject stale edits.
+- Never edit or delete ledger rows. Correct them with a compensating movement or a new count.
+- A movement dated at or before the latest approved count is stored with `affectsStock=false`, because that count already includes it.
+
+**Quantities, money and dates**
+- Use `Decimal` from `src/lib/inventory/quantities.ts`, never floats. Quantities are stored in G, ML or EACH (max six decimals) and sent as JSON strings. Never add different units together.
+- Bulk balances live on `InventoryBatch`; packaged balances live on each `InventoryContainer`.
+- Use Temporal with the restaurant's time zone. A printed date expires at the *next* local midnight (`deadlines.ts`).
+
+**Food safety and honesty**
+- Unknown costs, allergens, dates and opening rules stay explicitly unknown. Don't infer or default them.
+- Use-by (safety) and best-before (quality) are different; keep them separate.
+- Quarantined and rejected stock is never usable.
+- Expiry plans and redistribution offers do not change stock. Only movements, receipts and approved counts do.
+- Batches keep a product snapshot from delivery; later catalogue edits must not alter it.
+- Consumption derived from counts is an estimate and must be labelled as one.
+
+## Not built yet
+
+Container opening workflow, member invitations, offer claiming/payment/handover, notifications, background jobs, and the pages marked `available: false` in `app-navigation.ts`.

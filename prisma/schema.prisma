@@ -123,6 +123,8 @@ model RestaurantLocation {
   assignments LocationMembership[]
   storageLocations StorageLocation[]
   receipts StockReceipt[]
+  reconciliations StockReconciliation[]
+  checkPolicies IngredientCheckPolicy[]
 
   @@unique([id, organisationId])
   @@index([organisationId, archivedAt])
@@ -193,6 +195,8 @@ model Product {
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
   category ProductCategory? @relation(fields: [categoryId, organisationId], references: [id, organisationId], onDelete: Restrict)
   batches InventoryBatch[]
+  observations ConsumptionObservation[]
+  checkPolicies IngredientCheckPolicy[]
 
   @@unique([id, organisationId])
   @@unique([organisationId, barcode])
@@ -306,6 +310,8 @@ model InventoryBatch {
   containers InventoryContainer[]
   movements StockMovement[]
   expiryAction ExpiryActionPlan?
+  stockRevision Int @default(0) @map("stock_revision")
+  reconciliationItems StockReconciliationItem[]
 
   @@unique([id, organisationId, restaurantLocationId], map: "batch_scope_key")
   @@unique([id, organisationId, restaurantLocationId, unit], map: "batch_scope_unit_key")
@@ -354,10 +360,20 @@ model StockMovement {
   recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
   recordedBy String @map("recorded_by")
   reason String?
+  affectsStock Boolean @default(true) @map("affects_stock")
+  transactionType StockTransactionType @default(PURCHASE_RECEIPT) @map("transaction_type")
+  previousStockQuantity Decimal? @map("previous_stock_quantity") @db.Decimal(20,6)
+  updatedStockQuantity Decimal? @map("updated_stock_quantity") @db.Decimal(20,6)
+  referenceId String? @map("reference_id") @db.VarChar(150)
+  requestKey String? @map("request_key") @db.VarChar(100)
+  payloadHash String? @map("payload_hash") @db.Char(64)
+  compensatesMovementId String? @map("compensates_movement_id") @db.Uuid
   batch InventoryBatch @relation(fields: [batchId, organisationId, restaurantLocationId, unit], references: [id, organisationId, restaurantLocationId, unit], onDelete: Restrict)
   container InventoryContainer? @relation(fields: [containerId, batchId, organisationId, restaurantLocationId, unit], references: [id, batchId, organisationId, restaurantLocationId, unit], onDelete: Restrict)
 
   @@index([organisationId, restaurantLocationId, batchId, occurredAt, id])
+  @@unique([organisationId, restaurantLocationId, requestKey], map: "movement_request_key")
+  @@index([organisationId, restaurantLocationId, transactionType, occurredAt])
   @@map("stock_movements")
 }
 
@@ -489,4 +505,149 @@ model ExpiryActionEvent {
   @@unique([planId, revision])
   @@unique([organisationId, restaurantLocationId, requestKey])
   @@map("expiry_action_events")
+}
+
+
+enum StockTransactionType {
+  PURCHASE_RECEIPT
+  CONSUMPTION
+  WASTAGE
+  DONATION
+  SALE
+  TRANSFER_IN
+  TRANSFER_OUT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  EXPIRY
+  STOCK_RECONCILIATION
+}
+
+enum ReconciliationStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  CANCELLED
+}
+
+enum ConsumptionQuality {
+  BASELINE
+  ESTIMATED
+  NEEDS_REVIEW
+}
+
+model StockReconciliation {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  status ReconciliationStatus @default(DRAFT)
+  revision Int @default(1)
+  requestKey String @map("request_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.Char(64)
+  productIds String[] @map("product_ids") @db.Uuid
+  notes String @default("") @db.VarChar(1000)
+  createdBy String @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  submittedBy String? @map("submitted_by")
+  submittedAt DateTime? @map("submitted_at") @db.Timestamptz(3)
+  approvedBy String? @map("approved_by")
+  approvedAt DateTime? @map("approved_at") @db.Timestamptz(3)
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  items StockReconciliationItem[]
+  observations ConsumptionObservation[]
+  events StockReconciliationEvent[]
+
+  @@unique([id, organisationId, restaurantLocationId])
+  @@unique([organisationId, restaurantLocationId, requestKey])
+  @@index([organisationId, restaurantLocationId, status, createdAt])
+  @@map("stock_reconciliations")
+}
+
+model StockReconciliationItem {
+  id String @id @default(uuid()) @db.Uuid
+  reconciliationId String @map("reconciliation_id") @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  containerId String? @map("container_id") @db.Uuid
+  bucket StockBucket
+  unit MeasurementUnit
+  expectedQuantity Decimal @map("expected_quantity") @db.Decimal(20,6)
+  actualQuantity Decimal? @map("actual_quantity") @db.Decimal(20,6)
+  stockRevision Int @map("stock_revision")
+  effectiveDeadlineAt DateTime? @map("effective_deadline_at") @db.Timestamptz(3)
+  reconciliation StockReconciliation @relation(fields: [reconciliationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+  batch InventoryBatch @relation(fields: [batchId, organisationId, restaurantLocationId, unit], references: [id, organisationId, restaurantLocationId, unit], onDelete: Restrict)
+
+  @@index([reconciliationId, batchId])
+  @@map("stock_reconciliation_items")
+}
+
+model ConsumptionObservation {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  reconciliationId String @map("reconciliation_id") @db.Uuid
+  openingReconciliationId String? @map("opening_reconciliation_id") @db.Uuid
+  startAt DateTime @map("start_at") @db.Timestamptz(3)
+  endAt DateTime @map("end_at") @db.Timestamptz(3)
+  openingQuantity Decimal? @map("opening_quantity") @db.Decimal(20,6)
+  closingQuantity Decimal @map("closing_quantity") @db.Decimal(20,6)
+  incomingQuantity Decimal @default(0) @map("incoming_quantity") @db.Decimal(20,6)
+  nonConsumptionQuantity Decimal @default(0) @map("non_consumption_quantity") @db.Decimal(20,6)
+  wastageQuantity Decimal @default(0) @map("wastage_quantity") @db.Decimal(20,6)
+  directlyRecordedQuantity Decimal @default(0) @map("directly_recorded_quantity") @db.Decimal(20,6)
+  estimatedConsumptionQuantity Decimal? @map("estimated_consumption_quantity") @db.Decimal(20,6)
+  totalConsumptionQuantity Decimal? @map("total_consumption_quantity") @db.Decimal(20,6)
+  unit MeasurementUnit
+  durationSeconds Int @map("duration_seconds")
+  averageDailyConsumption Decimal? @map("average_daily_consumption") @db.Decimal(20,6)
+  dayOfWeek Int? @map("day_of_week")
+  calculationMethod String @default("PHYSICAL_BALANCE_V1") @map("calculation_method")
+  dataQuality ConsumptionQuality @map("data_quality")
+  qualityFlags String[] @map("quality_flags")
+  stockout Boolean @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  product Product @relation(fields: [productId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  reconciliation StockReconciliation @relation(fields: [reconciliationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+
+  @@unique([reconciliationId, productId, unit])
+  @@index([organisationId, restaurantLocationId, productId, endAt])
+  @@map("consumption_observations")
+}
+
+model IngredientCheckPolicy {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  frequencyHours Int @default(24) @map("frequency_hours")
+  updatedBy String @map("updated_by")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  product Product @relation(fields: [productId, organisationId], references: [id, organisationId], onDelete: Restrict)
+
+  @@unique([organisationId, restaurantLocationId, productId])
+  @@map("ingredient_check_policies")
+}
+
+model StockReconciliationEvent {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  reconciliationId String @map("reconciliation_id") @db.Uuid
+  requestKey String @map("request_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.Char(64)
+  revision Int
+  action String
+  recordedBy String @map("recorded_by")
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  detail Json
+  reconciliation StockReconciliation @relation(fields: [reconciliationId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict)
+
+  @@unique([organisationId, restaurantLocationId, requestKey])
+  @@unique([reconciliationId, revision])
+  @@map("stock_reconciliation_events")
 }

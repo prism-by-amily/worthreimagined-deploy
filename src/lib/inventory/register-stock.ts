@@ -108,7 +108,7 @@ export async function registerStock(context: InventoryContext, input: Registrati
             verificationFlags: flags, productSnapshot, costBasis: batch.cost?.basis, purchasePrice: batch.cost?.amount, unitPurchaseCost: cost.unitCost, totalPurchaseCost: cost.total, currency: fresh.currency,
           } });
           const ledger: Prisma.StockMovementCreateManyInput[] = [];
-          const common = { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId, batchId: created.id, unit: q.unit, fromBucket: "EXTERNAL" as const, occurredAt: new Date(input.receivedAt), recordedAt: now, recordedBy: fresh.userId, reason: batch.dispositionReason };
+          const common = { transactionType: "PURCHASE_RECEIPT" as const, referenceId: receipt.id, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId, batchId: created.id, unit: q.unit, fromBucket: "EXTERNAL" as const, occurredAt: new Date(input.receivedAt), recordedAt: now, recordedBy: fresh.userId, reason: batch.dispositionReason };
           if (batch.trackingMode === "PACKAGED") {
             const containers: Prisma.InventoryContainerCreateManyInput[] = [];
             for (const [count, disposition, storage, toBucket] of [[batch.acceptedContainerCount!, "ACCEPTED", storageLocationId, "AVAILABLE"], [batch.quarantinedContainerCount!, "QUARANTINED", quarantineStorageLocationId, "QUARANTINED"]] as const) {
@@ -124,6 +124,14 @@ export async function registerStock(context: InventoryContext, input: Registrati
             if (q.quarantined.gt(0)) ledger.push({ ...common, quantity: q.quarantined, toBucket: "QUARANTINED" });
           }
           if (q.rejected.gt(0)) ledger.push({ ...common, quantity: q.rejected, toBucket: "REJECTED" });
+          // Snapshot the total retained balance for this batch. Rejected deliveries
+          // remain auditable without entering physical on-hand stock.
+          let balance = new Prisma.Decimal(0);
+          for (const movement of ledger) {
+            movement.previousStockQuantity = balance;
+            if (movement.toBucket === "AVAILABLE" || movement.toBucket === "QUARANTINED") balance = balance.plus(movement.quantity.toString());
+            movement.updatedStockQuantity = balance;
+          }
           if (ledger.length) await tx.stockMovement.createMany({ data: ledger });
         }
         await tx.stockRegistrationRequest.create({ data: { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId, key, payloadHash, recordedBy: fresh.userId, receiptId: receipt.id } });

@@ -291,7 +291,9 @@ or unmet applicable delivery-temperature checks require rejection/quarantine.
 Past best-before acceptance needs owner/admin quality review. Manufacturer lots
 remain separate from internal IDs. Verified opening/allergen rules need evidence;
 missing rules never produce invented shelf life or inferred allergen absence.
-Opening/consumption workflows and forecasting are not implemented.
+Opening workflows and predictive demand forecasting are not implemented.
+Stock movements, physical-count consumption estimates and compact, recency-weighted
+daily/weekly/monthly quantity predictions are described in [docs/stock-engine.md](docs/stock-engine.md).
 
 ## Product opening rules — Step 1
 
@@ -552,3 +554,23 @@ screen before directing unverified users to the production workspace.
 
 Run `npm run test:auth` for direct API authorization regression tests, alongside
 `npm run lint`, `npm run typecheck`, `npm run test:inventory`, and `npm run build`.
+
+## Stock movements, physical checks and consumption
+
+The authenticated navigation now includes **Stock Movements**, **Stock
+Reconciliation** and **Consumption Analytics**. The existing batch/container
+inventory and append-only receipt ledger are extended with explicit movement
+types, decimal balance snapshots, retry protection, saved physical counts,
+manager approval and consumption observations. Recorded consumption is counted
+once; unexplained differences remain estimates and inconsistent results are
+flagged. Multi-day observations keep their actual periods.
+
+Apply the three additive migrations beginning with
+`20261216120000_stock_reconciliation` before releasing this code; the complete
+migration list is in the technical documentation.
+They were tested on an isolated schema-only Neon branch with synthetic data.
+Production was migrated on 18 December 2026 after validation on a temporary
+production copy and a successful synthetic integration run. Run `npm run test:stock` and
+`npm run test:stock:integration` for the new suites. Full architecture, permissions,
+API bodies, migration/preview instructions and limitations are documented in
+[docs/stock-engine.md](docs/stock-engine.md).

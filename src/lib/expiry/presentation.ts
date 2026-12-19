@@ -31,6 +31,12 @@ export function expirySearch(params: Record<string, string | string[] | undefine
   };
 }
 
+/** An amount suggested by the surplus forecast. It only fills in the form, which checks it again. */
+export function suggestedGiveaway(params: Record<string, string | string[] | undefined>) {
+  const give = params.give;
+  return typeof give === "string" && /^\d{1,14}(?:\.\d{1,6})?$/.test(give) && Number(give) > 0 ? give : null;
+}
+
 export function expiryHref(search: ExpirySearch, changes: Partial<ExpirySearch> = {}): string {
   const next = { ...search, page: 1, ...changes };
   const params = new URLSearchParams();

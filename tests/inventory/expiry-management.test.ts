@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { expiryDates, expiryHref, expirySearch, expiryViewWhere, printedDateStatus } from "@/lib/expiry/presentation";
+import { expiryDates, expiryHref, expirySearch, expiryViewWhere, printedDateStatus, suggestedGiveaway } from "@/lib/expiry/presentation";
 
 const asOf = "2026-12-11T12:00:00Z";
 const zone = "Europe/London";
@@ -22,6 +22,12 @@ describe("printed-date expiry management", () => {
     assert.equal(printedDateStatus("UNKNOWN", "2027-12-11", asOf, zone).tone, "unknown");
     assert.equal(printedDateStatus("BEST_BEFORE", null, asOf, zone).tone, "unknown");
     assert.deepEqual(printedDateStatus("NOT_APPLICABLE", null, asOf, zone), { tone: "exempt", label: "Printed date not applicable", days: null });
+  });
+
+  it("accepts only a plain positive amount from a forecast link", () => {
+    assert.equal(suggestedGiveaway({ give: "6750" }), "6750");
+    assert.equal(suggestedGiveaway({ give: "2.5" }), "2.5");
+    for (const give of [undefined, "", "0", "0.0", "-5", "1e9", "Infinity", "2.1234567", "<b>", ["5", "6"]]) assert.equal(suggestedGiveaway({ give }), null);
   });
 
   it("changes status at the restaurant's local midnight", () => {
