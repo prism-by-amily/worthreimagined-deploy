@@ -285,7 +285,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   z-index: 30;
   grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: auto minmax(180px, 1fr) minmax(176px, 208px) auto auto;
+  grid-template-columns: auto minmax(180px, 1fr) fit-content(340px) auto auto;
   align-items: center;
   gap: 16px;
   min-height: 84px;
@@ -301,7 +301,17 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .app-search-trigger > kbd { margin-left: auto; flex-shrink: 0; font: 11px/1.5 var(--font-manrope), Arial, Helvetica, sans-serif; color: var(--muted-foreground); white-space: nowrap; }
 .app-search-trigger:hover { border-color: var(--border); }
 .app-location { position: relative; display: flex; align-items: center; gap: 8px; min-height: 48px; padding-inline: 16px; border-radius: 999px; background: var(--background); color: var(--muted-foreground); }
-.app-location select { appearance: var(--select-appearance); min-width: 0; width: 100%; padding: 12px 18px 12px 0; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 14px; line-height: 1.5; text-overflow: ellipsis; -webkit-text-fill-color: currentColor; }
+.app-location select { appearance: var(--select-appearance); min-width: 0; width: 100%; padding: 12px 22px 12px 0; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 14px; line-height: 1.5; text-overflow: ellipsis; -webkit-text-fill-color: currentColor; }
+.app-location-field { display: grid; flex: 1; align-items: center; min-width: 0; }
+.app-location-field > * { grid-area: 1 / 1; }
+.app-location-name { display: none; }
+/* Customizable selects cannot shorten their own text with an ellipsis, so the name is drawn over the select. */
+@supports (appearance: base-select) {
+  .app-location select { -webkit-text-fill-color: transparent; }
+  .app-location select option { -webkit-text-fill-color: currentColor; }
+  .app-location-name { display: block; min-width: 0; padding-right: 22px; overflow: hidden; font-size: 14px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+  .app-location select:disabled + .app-location-name { opacity: .55; }
+}
 .app-location:has(select:enabled):hover, .app-location:focus-within { background: #edf6f1; }
 .app-location > svg:first-of-type { flex-shrink: 0; }
 .app-location > svg:last-of-type { position: absolute; right: 16px; pointer-events: none; }
@@ -431,7 +441,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .app-search-trigger > span { display: none; }
   .app-location { padding-inline: 12px; }
   .app-location > svg:last-of-type { right: 12px; }
-  .app-location select { font-size: 13px; }
+  .app-location select, .app-location-name { font-size: 13px; }
   .app-topbar-actions [data-slot="button"] { padding-inline: 14px; }
   .app-topbar-actions .app-scan-stock { width: 48px; padding-inline: 0; }
   .app-scan-stock > span { display: none; }
@@ -454,7 +464,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .app-search-trigger > span { display: none; }
   .app-topbar-location { grid-column: 1; grid-row: 2; }
   .app-location { min-height: 44px; gap: 6px; padding-inline: 10px; }
-  .app-location select { padding-block: 10px; font-size: 12px; }
+  .app-location select { padding-block: 10px; }
+  .app-location select, .app-location-name { font-size: 12px; }
   .app-location > svg:last-of-type { right: 10px; }
   .app-topbar-actions { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .app-topbar-actions [data-slot="button"] { min-height: 44px; padding: 10px 12px; font-size: 13px; }
