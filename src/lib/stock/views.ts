@@ -2,6 +2,7 @@ import type { StockOutlook } from "./outlook";
 import type { SurplusAdvice } from "./surplus";
 import type { IncreaseReason } from "./count-entry";
 import type { OutlookFilter, OutlookRow } from "./outlook-list";
+export type { SurplusView } from "./surplus-list";
 // API payloads serialize decimals to strings and instants to ISO timestamps.
 export type ProductOption={id:string;name:string;categoryId:string|null;frequencyHours:number|null;lastCheck:string|null};
 export type Options={summary?:{all:number};asOf:string;products:ProductOption[];categories:{id:string;name:string}[];storage:{id:string;name:string}[];total:number;page:number;canWrite:boolean;canManage:boolean;locationId:string;timeZone:string};

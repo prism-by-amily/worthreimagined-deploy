@@ -11,7 +11,7 @@ export const appNavigation = [
   { label: "Stock Reconciliation", href: "/stock-reconciliation", icon: ClipboardCheck, available: true },
   { label: "Expiry Management", href: "/expiry-management", icon: Clock, available: true },
   { label: "Smart Labels", href: "/smart-labels", icon: QrCode, available: false },
-  { label: "Surplus Intelligence", href: "/surplus-intelligence", icon: BrainCircuit, available: false },
+  { label: "Surplus Intelligence", href: "/surplus-intelligence", icon: BrainCircuit, available: true },
   { label: "Redistribution", href: "/redistribution", icon: ArrowLeftRight, available: true },
   { label: "Suppliers", href: "/suppliers", icon: Handshake, available: false },
   { label: "Consumption Analytics", href: "/analytics", icon: ChartNoAxesCombined, available: true },

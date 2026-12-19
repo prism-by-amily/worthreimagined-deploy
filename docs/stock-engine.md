@@ -255,6 +255,7 @@ submission, 422 invalid input and 503 unavailable inventory schema.
 | `/reconciliations/:id` | POST | SAVE, SUBMIT, APPROVE or CANCEL; approval automatically calculates observations |
 | `/consumption` | GET | Original observations, completeness and calendar/custom aggregates; `productId`, `from`, `to`, `period=daily\|weekly\|custom`, `quality=all\|ESTIMATED\|NEEDS_REVIEW\|BASELINE`, `groupBy=ingredient` (12 complete ingredient histories/page), `page` (50 observations/page) |
 | `/outlook` | GET | One line per counted ingredient with status, estimated daily use and run-out time, plus status counts; `q`, `categoryId`, `status=out\|soon\|expiring\|waste\|review\|check\|learning\|ok`, `sort=urgent\|name\|oldest`, `page` (25/page) |
+| `/surplus` | GET | Every ingredient that may have food left over, with each batch's safe amount, cost, open plan and past-test record, at four levels of trade. Not paged: filters and levels apply in the browser |
 | `/usage` | GET | Same ingredient-usage summary contract as `/consumption` |
 | `/policies` | PUT | Set `productId`, `frequencyHours` (1–8760, or `null` to let the app decide), `expectedLocationId` |
 | `/count-plan` | GET | Today's counts by storage area, with reasons and progress |
@@ -467,9 +468,30 @@ A proven amount links to Expiry Management with `q=<batch code>&give=<amount>`, 
 fills in a new redistribution plan. The server applies its usual checks, a manager saves
 it, and offers cannot exceed the plan. Nothing is reserved or published automatically.
 
-`/analytics/sample` runs invented numbers from `sample-kitchen.ts` through the same code
-and shows them in the Stock outlook layout.
+`/analytics/sample` and `/surplus-intelligence/sample` run invented numbers from
+`sample-kitchen.ts` through the same code and layouts.
 Nothing is saved, so there is no sample data to remove from a database.
+
+### Surplus Intelligence
+
+`/surplus-intelligence` lists the whole kitchen's likely leftovers (`surplusList` in
+`queries.ts`), grouped by what to do: give away, use first, count, or keep learning. It
+reads the 84-day history only for ingredients the outlook already flags.
+
+- “How busy will you be?” asks `surplusAdvice` for the same batches at 10, 25 and 50%
+  higher use from now on. An amount can only shrink. There is no quieter option, because
+  it would offer more than the replayed forecasts support.
+- Opened and held stock is never offered, since expiry plans accept only unopened stock.
+- Bars split stock into likely used, kept back and spare. The parts are rounded like their
+  labels so they always add up.
+- Costs cover batches with a recorded cost in the restaurant's currency. Others are
+  counted as having no cost, never estimated.
+- “Plan to give away” saves a `REDISTRIBUTE` plan through `/api/expiry-actions/:id`, with
+  its usual checks and manager permission. Stock doesn't change.
+- “What stands out” is a set of fixed rules in `surplus-list.ts`, not generated text.
+
+The dashboard's predicted surplus is the number of batches likely to be left over. It
+stays “Not available” until at least one ingredient has a usable forecast.
 
 ### Projections
 
