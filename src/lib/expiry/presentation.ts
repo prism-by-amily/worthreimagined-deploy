@@ -6,10 +6,11 @@ import type { ActionView } from "./actions";
 export const EXPIRY_PAGE_SIZE = 25;
 export const expiryViews = [
   { value: "all", label: "All stock" },
-  { value: "today", label: "Today" },
-  { value: "three-days", label: "Next 3 days" },
-  { value: "ten-days", label: "Next 10 days" },
   { value: "expired", label: "Past use-by" },
+  { value: "today", label: "Today" },
+  { value: "three-days", label: "Within 3 days" },
+  { value: "week", label: "Within 1 week" },
+  { value: "month", label: "Within 1 month" },
   { value: "review", label: "Quality review" },
   { value: "unknown", label: "Missing dates" },
 ] as const;
@@ -50,9 +51,9 @@ export function expiryHref(search: ExpirySearch, changes: Partial<ExpirySearch> 
 export function expiryDates(asOf: string, timeZone: string) {
   const today = Temporal.Instant.from(asOf).toZonedDateTimeISO(timeZone).toPlainDate();
   // These are DATE comparison values, not local-midnight instants.
-  const date = (days: number) => new Date(`${today.add({ days }).toString()}T00:00:00.000Z`);
+  const date = (duration: { days: number } | { months: number }) => new Date(`${today.add(duration).toString()}T00:00:00.000Z`);
   return {
-    today: date(0), threeDays: date(3), tenDays: date(10),
+    today: date({ days: 0 }), threeDays: date({ days: 3 }), week: date({ days: 7 }), month: date({ months: 1 }),
     refreshAt: today.add({ days: 1 }).toZonedDateTime(timeZone).toInstant().toString(),
   };
 }
@@ -62,7 +63,8 @@ export function expiryViewWhere(view: ExpiryView, dates: ReturnType<typeof expir
   switch (view) {
     case "today": return { ...dated, printedExpiryDate: dates.today };
     case "three-days": return { ...dated, printedExpiryDate: { gte: dates.today, lte: dates.threeDays } };
-    case "ten-days": return { ...dated, printedExpiryDate: { gte: dates.today, lte: dates.tenDays } };
+    case "week": return { ...dated, printedExpiryDate: { gte: dates.today, lte: dates.week } };
+    case "month": return { ...dated, printedExpiryDate: { gte: dates.today, lte: dates.month } };
     case "expired": return { dateType: "USE_BY", printedExpiryDate: { lt: dates.today } };
     case "review": return { dateType: "BEST_BEFORE", printedExpiryDate: { lt: dates.today } };
     case "unknown": return { OR: [{ dateType: "UNKNOWN" }, { ...dated, printedExpiryDate: null }] };
@@ -79,10 +81,32 @@ export function printedDateStatus(dateType: BatchInput["dateType"], printedDate:
     const useBy = dateType === "USE_BY";
     if (days < 0) return { tone: useBy ? "expired" : "review", label: useBy ? "Past use-by · Do not use" : "Best-before passed · Review quality", days };
     if (days === 0) return { tone: "today", label: useBy ? "Use-by today" : "Best-before today", days };
-    return { tone: days <= 10 ? "upcoming" : "later", label: `${useBy ? "Use-by" : "Best-before"} in ${days} ${days === 1 ? "day" : "days"}`, days };
+    return { tone: days <= 7 ? "upcoming" : "later", label: `${useBy ? "Use-by" : "Best-before"} in ${days} ${days === 1 ? "day" : "days"}`, days };
   } catch {
     return { tone: "unknown", label: "Date needs verification", days: null };
   }
+}
+
+export type ExpiryGroup = "expired" | "today" | "unknown" | "review" | "three-days" | "week" | "month" | "later" | "exempt";
+/** Each batch sits in one list group, using the same cut-off dates as the filters. */
+export function expiryGroup({ tone }: PrintedDateStatus, printedDate: string | null, dates: ReturnType<typeof expiryDates>): ExpiryGroup {
+  if (tone !== "upcoming" && tone !== "later" || !printedDate) return tone as ExpiryGroup;
+  const date = new Date(`${printedDate.slice(0, 10)}T00:00:00.000Z`);
+  return date <= dates.threeDays ? "three-days" : date <= dates.week ? "week" : date <= dates.month ? "month" : "later";
+}
+
+/** Short wording for a list row: "Tomorrow", "In 3 days", "2 days past". */
+export function printedWhen({ tone, days }: PrintedDateStatus): string {
+  if (tone === "exempt") return "Not applicable";
+  if (days === null) return "Date needs checking";
+  if (days < 0) return `${-days} ${days === -1 ? "day" : "days"} past`;
+  return days === 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
+}
+
+export function printedDay(printedDate: string, asOf: string): string {
+  const date = new Date(`${printedDate.slice(0, 10)}T00:00:00.000Z`);
+  // A printed date is a calendar date, so it is never shifted into the restaurant's time zone.
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", ...(printedDate.slice(0, 4) !== asOf.slice(0, 4) && { year: "numeric" }) }).format(date);
 }
 
 export type ExpiryItem = {

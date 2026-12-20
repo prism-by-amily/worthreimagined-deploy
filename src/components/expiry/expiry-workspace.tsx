@@ -1,72 +1,115 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowUpRight, CalendarClock, ChevronLeft, ChevronRight, Clock3, Info, MapPin, Package, Search, ShieldAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { inventoryHref, stockDate, stockQuantity } from "@/lib/inventory/listing";
-import { EXPIRY_PAGE_SIZE, expiryHref, expiryViews, printedDateStatus, type ExpiryListing } from "@/lib/expiry/presentation";
+import { useRouter } from "next/navigation";
+import { ChevronRight, Search, X } from "lucide-react";
+import { Dialog } from "@/components/ui/dialog";
+import { IngredientIllustration } from "@/components/stock/ingredient-illustration";
+import { Pagination } from "@/components/stock/shared";
+import outlook from "@/components/stock/outlook.module.css";
+import { actionLabel, actionStatusLabel, closedAction } from "@/lib/expiry/actions";
+import { EXPIRY_PAGE_SIZE, expiryDates, expiryGroup, expiryHref, expiryViews, printedDateStatus, printedDay, printedWhen, type ExpiryGroup, type ExpiryItem, type ExpiryListing, type ExpirySearch } from "@/lib/expiry/presentation";
+import { stockDate, stockQuantity } from "@/lib/inventory/listing";
+import { ExpiryDetails } from "./expiry-details";
+import { ExpiryFrame } from "./expiry-frame";
 import { ExpiryRefresh } from "./expiry-refresh";
-import { ExpiryActionButton } from "./expiry-action-button";
-import { StockActionSummary } from "./stock-action-summary";
 import styles from "./expiry.module.css";
+
+// The filters overlap ("within 1 week" includes today); these groups do not.
+const groups: { name: ExpiryGroup; title: string; hint?: string }[] = [
+  { name: "expired", title: "Past use-by", hint: "Do not use. Keep it apart and follow your disposal procedure." },
+  { name: "today", title: "Due today" },
+  { name: "unknown", title: "Missing dates", hint: "Check the label before using this stock." },
+  { name: "review", title: "Quality review", hint: "Best-before has passed. Check the quality before using it." },
+  { name: "three-days", title: "1 to 3 days left" },
+  { name: "week", title: "4 to 7 days left" },
+  { name: "month", title: "Over 1 week left" },
+  { name: "later", title: "Over 1 month left" },
+  { name: "exempt", title: "No printed date needed", hint: "Confirmed when the stock was registered." },
+];
+const dateTypes: Record<ExpiryItem["dateType"], string> = { USE_BY: "Use-by", BEST_BEFORE: "Best-before", UNKNOWN: "Date type not known", NOT_APPLICABLE: "Printed date" };
+const clean = (query: string) => query.trim().slice(0, 150);
 
 export function ExpiryWorkspace({ listing, give = null }: { listing: ExpiryListing; give?: string | null }) {
   const { counts, search, items, asOf, timeZone } = listing;
-  const attention = counts.expired + counts.review + counts.unknown;
-  const hasFilters = Boolean(search.q || search.dateType !== "all" || search.view !== "all");
-  const updated = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone, timeZoneName: "short" }).format(new Date(asOf));
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [query, setQuery] = useState(search.q);
+  const [sent, setSent] = useState(search.q);
+  const [seen, setSeen] = useState(search.q);
+  // A forecast link names one batch and an amount, so open that batch straight away.
+  const [selected, setSelected] = useState<string | null>(() => give ? items.find(item => item.code === search.q)?.id ?? null : null);
+  // Follow a search that changed elsewhere, such as the Back button, without overwriting what is being typed.
+  if (search.q !== seen && !pending) {
+    setSeen(search.q);
+    if (search.q !== sent) { setSent(search.q); setQuery(search.q); }
+  }
 
-  return <div className={styles.workspace}>
-    <div className={styles.heading}>
-      <div className="app-page-heading"><span className="app-eyebrow">See what needs your attention.</span><h1>Expiry Management</h1><p>Printed dates, organised for your next stock check.</p></div>
-      <ExpiryRefresh asOf={asOf} refreshAt={listing.refreshAt} />
-    </div>
-    <div className={styles.scope}><span><MapPin size={14} aria-hidden="true" />{listing.locationName}</span><span>Updated {updated}</span></div>
+  function go(changes: Partial<ExpirySearch>, replace = false) {
+    const next = { q: clean(query), ...changes };
+    setSent(next.q);
+    startTransition(() => router[replace ? "replace" : "push"](expiryHref(search, next), { scroll: false }));
+  }
+  // Only typing waits; tiles, date type and paging respond immediately.
+  useEffect(() => {
+    const q = clean(query);
+    if (q === sent) return;
+    const timer = window.setTimeout(() => {
+      setSent(q);
+      startTransition(() => router.replace(expiryHref(search, { q }), { scroll: false }));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [query, sent, search, router]);
 
-    <section className={styles.summary} aria-label="Expiry summary for the current search and date type">
-      <Link href={expiryHref(search, { view: "today" })} className={styles.summaryCard}>
-        <div><span className={styles.summaryLabel}>Due today</span><strong>{counts.today}</strong><p>Batches reaching their printed date</p></div><span className={styles.summaryIcon}><Clock3 size={23} aria-hidden="true" /></span>
-      </Link>
-      <Link href={expiryHref(search, { view: "ten-days" })} className={styles.summaryCard}>
-        <div><span className={styles.summaryLabel}>Next 10 days</span><strong>{counts["ten-days"]}</strong><p>Including today · time to plan ahead</p></div><span className={styles.summaryIcon} data-tone="green"><CalendarClock size={23} aria-hidden="true" /></span>
-      </Link>
-      <div className={styles.summaryCard} data-attention={attention > 0}>
-        <div><span className={styles.summaryLabel}>Checks needed</span><strong>{attention}</strong><p><Link href={expiryHref(search, { view: "expired" })}>{counts.expired} past use-by</Link><span aria-hidden="true"> · </span><Link href={expiryHref(search, { view: "review" })}>{counts.review} quality</Link><span aria-hidden="true"> · </span><Link href={expiryHref(search, { view: "unknown" })}>{counts.unknown} missing dates</Link></p></div><span className={styles.summaryIcon} data-tone="red"><ShieldAlert size={23} aria-hidden="true" /></span>
+  const updated = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone }).format(new Date(asOf));
+  const filtered = Boolean(search.q || search.dateType !== "all" || search.view !== "all");
+  const waiting = pending || clean(query) !== sent;
+  const dates = expiryDates(asOf, timeZone);
+  const rows = items.map(item => {
+    const status = printedDateStatus(item.dateType, item.printedExpiryDate, asOf, timeZone);
+    return { item, status, group: expiryGroup(status, item.printedExpiryDate, dates) };
+  });
+  const open = rows.find(row => row.item.id === selected);
+  function clear() { setQuery(""); go({ q: "", view: "all", dateType: "all" }); }
+
+  return <ExpiryFrame>
+    <div className={`${outlook.tiles} ${styles.tiles}`} role="group" aria-label="Filter by printed date">{expiryViews.map(({ value, label }) =>
+      <button key={value} type="button" data-view={value} data-empty={counts[value] === 0} aria-pressed={search.view === value} onClick={() => go({ view: value })}><strong>{counts[value]}</strong><span>{label}</span></button>)}</div>
+
+    <section className={outlook.panel} aria-label="Stock by printed date">
+      <div className={outlook.controls} role="search">
+        <div className={outlook.search}><Search size={17} aria-hidden="true" /><input aria-label="Search products, batches or suppliers" placeholder="Search products, batches or suppliers" value={query} maxLength={150} onChange={event => setQuery(event.target.value)} />
+          {query && <button type="button" aria-label="Clear search" onClick={() => { setQuery(""); go({ q: "" }); }}><X size={15} /></button>}</div>
+        <select aria-label="Printed date type" value={search.dateType} onChange={event => go({ dateType: event.target.value as ExpirySearch["dateType"] })}><option value="all">All date types</option><option value="use-by">Use-by</option><option value="best-before">Best-before</option></select>
+      </div>
+      <div aria-busy={waiting} className={outlook.results}>
+        {rows.length ? <>
+          <div className={`${outlook.columns} ${styles.columns}`} aria-hidden="true"><span>Product</span><span>Printed date</span><span>Recorded stock</span><span>Plan</span></div>
+          {groups.map(group => ({ ...group, list: rows.filter(row => row.group === group.name) })).filter(group => group.list.length).map(group => <section key={group.name} aria-label={group.title}>
+            <div className={outlook.groupHead}><h2>{group.title}</h2>{group.hint && <p>{group.hint}</p>}</div>
+            <ul>{group.list.map(({ item, status }) => <li key={item.id}><button type="button" className={`${outlook.row} ${styles.row}`} aria-haspopup="dialog" onClick={() => setSelected(item.id)}>
+              <span className={outlook.art}><IngredientIllustration name={item.name} /></span>
+              <span className={outlook.name}><strong>{item.name}</strong><small>Batch {item.manufacturerBatchNumber ?? item.code}</small></span>
+              <span className={styles.when} data-tone={status.tone}><strong>{printedWhen(status)}</strong><small>{dateTypes[item.dateType]}{item.printedExpiryDate && ` ${printedDay(item.printedExpiryDate, asOf)}`}</small></span>
+              <span className={styles.stock}><strong>{stockQuantity(item.remaining, item.unit)}</strong>{item.held !== "0" && <small data-warn>{stockQuantity(item.held, item.unit)} held</small>}{item.hasOpenedContainers && <small data-warn>Some opened</small>}<small>{item.storage.join(" · ")}</small></span>
+              <span className={styles.plan} data-open={Boolean(item.action && !closedAction(item.action.status))}>{item.action ? <><strong>{actionLabel(item.action.kind)}</strong><small>{actionStatusLabel(item.action.status)}{!closedAction(item.action.status) && ` · due ${stockDate(item.action.dueAt, timeZone, true)}`}</small></> : <small>No plan yet</small>}</span>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button></li>)}</ul>
+          </section>)}
+        </> : filtered ? <div className={outlook.empty}><strong>No stock matches</strong><button type="button" className={outlook.link} onClick={clear}>Clear filters</button></div>
+          : <div className={outlook.empty}><strong>No stock recorded yet</strong><p>Add a delivery and its printed dates will show here.</p><Link href="/inventory">Open inventory</Link></div>}
+      </div>
+      <div className={outlook.foot}>
+        <span role="status">{listing.total ? `${(search.page - 1) * EXPIRY_PAGE_SIZE + 1}–${Math.min(search.page * EXPIRY_PAGE_SIZE, listing.total)} of ${listing.total} ${listing.total === 1 ? "batch" : "batches"}` : "0 batches"}</span>
+        {listing.pages > 1 && <Pagination page={search.page} total={listing.total} size={EXPIRY_PAGE_SIZE} busy={waiting} onPage={page => go({ page })} />}
+        <div className={styles.updated}><span>Updated {updated}</span><ExpiryRefresh asOf={asOf} refreshAt={listing.refreshAt} /></div>
       </div>
     </section>
+    <p className={outlook.uncounted}>These are printed dates and recorded amounts. Check what is on the shelf, and check the labels on opened containers separately. Held stock can’t be used.</p>
 
-    <div className={styles.notice}><Info size={16} aria-hidden="true" /><p>These are printed dates and recorded quantities. Confirm what is on the shelf, and check opening labels separately. Held stock remains unavailable for use.</p></div>
-    {!listing.actionsAvailable && <p className={styles.actionUnavailable} role="status">Manager action plans are not available in this environment yet. Stock dates remain available.</p>}
-
-    <section aria-labelledby="expiry-stock-heading">
-      <div className={styles.sectionHeading}><div><h2 id="expiry-stock-heading">Stock to check <span>{counts.all}</span></h2><p>Earliest printed dates first. Missing dates appear first.</p></div><span className={styles.countHint}>Counts are batches</span></div>
-      <nav className={styles.tabs} aria-label="Filter stock by printed expiry date">
-        {expiryViews.map(({ value, label }) => <Link key={value} href={expiryHref(search, { view: value })} aria-current={search.view === value ? "page" : undefined}>{label}<span>{counts[value]}</span></Link>)}
-      </nav>
-
-      <form key={`${search.q}-${search.dateType}-${search.view}`} action="/expiry-management" method="get" className={styles.toolbar} role="search" aria-label="Search expiry stock">
-        {search.view !== "all" && <input type="hidden" name="view" value={search.view} />}
-        <label className={styles.search}><Search size={17} aria-hidden="true" /><span className="sr-only">Search products, batches or suppliers</span><input type="search" name="q" defaultValue={search.q} maxLength={150} placeholder="Search products, batches or suppliers…" /></label>
-        <label className={styles.dateFilter}><span className="sr-only">Printed date type</span><select name="dateType" defaultValue={search.dateType}><option value="all">All date types</option><option value="use-by">Use-by</option><option value="best-before">Best-before</option></select></label>
-        <Button type="submit" variant="outline">Apply filters</Button>
-      </form>
-      <div className={styles.results}><p role="status">{listing.total ? `Showing ${(search.page - 1) * EXPIRY_PAGE_SIZE + 1}–${Math.min(search.page * EXPIRY_PAGE_SIZE, listing.total)} of ${listing.total} batches` : "0 matching batches"}{search.q || search.dateType !== "all" ? " · Summary follows your search and date type" : ""}</p>{hasFilters && <Link href="/expiry-management">Clear filters</Link>}</div>
-
-      {items.length ? <div className={styles.tableWrap}><table className={styles.table}>
-        <caption className="sr-only">Registered stock with printed dates, recorded remaining quantities and storage locations</caption>
-        <thead><tr><th scope="col">Product & batch</th><th scope="col">Printed date</th><th scope="col">Recorded stock</th><th scope="col">Storage</th><th scope="col">Attention & action</th><th scope="col"><span className="sr-only">Inventory details</span></th></tr></thead>
-        <tbody>{items.map((item) => {
-          const status = printedDateStatus(item.dateType, item.printedExpiryDate, asOf, timeZone);
-          return <tr key={item.id}>
-            <th scope="row"><div className={styles.product}><span className={styles.productIcon}><Package size={20} strokeWidth={1.5} aria-hidden="true" /></span><div><strong>{item.name}</strong><span>{[item.brand, item.supplier].filter(Boolean).join(" · ")}</span><span className={styles.batch}>Batch {item.manufacturerBatchNumber ?? item.code}</span>{item.action && <div className={styles.productPlan}><StockActionSummary plan={item.action} timeZone={timeZone} unit={item.unit} /></div>}</div></div></th>
-            <td data-label="Printed date"><strong>{item.dateType === "NOT_APPLICABLE" ? "Not applicable" : stockDate(item.printedExpiryDate, timeZone)}</strong><span className={styles.note}>{item.dateType === "USE_BY" ? "Use-by · Safety date" : item.dateType === "BEST_BEFORE" ? "Best-before · Quality date" : item.dateType === "UNKNOWN" ? "Date type unverified" : "Confirmed at registration"}</span></td>
-            <td data-label="Recorded stock"><strong>{stockQuantity(item.remaining, item.unit)}</strong><span className={styles.note}>{item.containers !== null ? `${item.containers} ${item.containers === 1 ? "container" : "containers"} recorded` : "Bulk stock"}{item.estimated ? " · Estimated" : ""}</span>{item.held !== "0" && <span className={styles.held}>{stockQuantity(item.held, item.unit)} held</span>}</td>
-            <td data-label="Storage"><span className={styles.storage}>{item.storage.join(" · ")}</span></td>
-            <td data-label="Attention & action"><span className={styles.badge} data-tone={status.tone}>{status.label}</span>{item.hasOpenedContainers && <span className={styles.opening}>Opened containers · Check opening labels</span>}{status.tone === "expired" && <span className={styles.note}>Segregate and follow disposal procedure</span>}{status.tone === "review" && <span className={styles.note}>Quality assessment needed</span>}{status.tone === "unknown" && item.missingDateReason && <span className={styles.note}>{item.missingDateReason}</span>}<ExpiryActionButton item={item} locationId={listing.locationId} timeZone={timeZone} canManage={listing.canManage} available={listing.actionsAvailable} give={item.code === search.q ? give : null} /></td>
-            <td className={styles.detailCell}><Link href={inventoryHref({ q: item.code, filter: "all", page: 1 })} aria-label={`View inventory details for ${item.name}, batch ${item.manufacturerBatchNumber ?? item.code}`}><ArrowUpRight size={17} aria-hidden="true" /></Link></td>
-          </tr>;
-        })}</tbody>
-      </table></div> : <div className={styles.empty}><CalendarClock size={30} strokeWidth={1.5} aria-hidden="true" /><h3>{hasFilters ? "No stock matches this view" : "No remaining stock recorded"}</h3><p>{hasFilters ? "Try another date group, change your search or clear the filters." : "Stock with recorded remaining quantities will appear here after registration."}</p><Link href={hasFilters ? "/expiry-management" : "/inventory"}>{hasFilters ? "View all stock" : "Open inventory"}<ArrowUpRight size={14} aria-hidden="true" /></Link></div>}
-
-      {listing.pages > 1 && <nav className={styles.pagination} aria-label="Expiry stock pages"><span>Page {search.page} of {listing.pages}</span><div>{search.page > 1 ? <Link href={expiryHref(search, { page: search.page - 1 })}><ChevronLeft size={14} aria-hidden="true" />Previous</Link> : <span aria-disabled="true"><ChevronLeft size={14} aria-hidden="true" />Previous</span>}{search.page < listing.pages ? <Link href={expiryHref(search, { page: search.page + 1 })}>Next<ChevronRight size={14} aria-hidden="true" /></Link> : <span aria-disabled="true">Next<ChevronRight size={14} aria-hidden="true" /></span>}</div></nav>}
-    </section>
-  </div>;
+    <Dialog id="expiry-details" title="Stock details" className={outlook.drawer} open={!!open} onClose={() => setSelected(null)}>
+      {open && <ExpiryDetails key={open.item.id} item={open.item} status={open.status} listing={listing} give={open.item.code === search.q ? give : null} />}
+    </Dialog>
+  </ExpiryFrame>;
 }

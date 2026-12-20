@@ -12,8 +12,8 @@ Open **Expiry Management** in the authenticated sidebar for the selected restaur
 registered stock. The page reads real remaining stock, including held stock and past
 use-by batches. Rejected, consumed, discarded and zero-quantity stock is excluded.
 Use-by safety dates, best-before quality reviews, missing dates and dates confirmed
-not applicable stay distinct. Filters cover today, the next three/ten calendar days
-(including today), past use-by, past best-before and missing dates.
+not applicable stay distinct. Filters cover today, the next three or seven calendar
+days and the next calendar month (all including today), past use-by, past best-before and missing dates.
 
 Search and date-type filters apply to both summary counts and paginated results;
 counts are batches, never mixed units or individual containers. Quantities are
@@ -21,13 +21,17 @@ recorded amounts, not a fresh physical count. Container storage comes from curre
 container records. The page refreshes at the restaurant's next local midnight and
 when returning to a stale tab, with a manual refresh available.
 
+The page shares its tiles, search panel, grouped rows and side drawer with Stock
+outlook. Filters and search apply as they change and stay in the URL. Selecting a
+batch opens its details and action plan; a surplus forecast link opens it directly.
+
 This first step monitors printed dates. It does not infer opening times, change
 stock or disposition, record morning checks/disposal, or send expiry notifications.
 Opened stock needs its separate opening-label check. No database migration is needed.
 
 ## Manager expiry action plans
 
-Owners/admins can choose **Take action** beside a batch in Expiry Management.
+Owners/admins can select a batch in Expiry Management and choose **Save plan**.
 Plans cover use first, redistribution, transfer, preparation, freezing, review and
 disposal, with a quantity, local deadline, notes and planned/in-progress/completed/
 cancelled status. Assigned members can read plans and their latest 20 history entries.
