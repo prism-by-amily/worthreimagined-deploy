@@ -13,6 +13,29 @@ enum OrganisationRole {
   MEMBER
 }
 
+enum AccountKind {
+  ORGANISATION
+  RECIPIENT
+}
+
+enum RecipientType {
+  INDIVIDUAL
+  CHARITY
+}
+
+// One per Neon Auth user, chosen once after email verification. The kind never
+// changes (trigger in migration SQL) and recipients can never hold memberships.
+model AccountProfile {
+  userId String @id @map("user_id")
+  kind AccountKind
+  recipientType RecipientType? @map("recipient_type")
+  charityName String? @map("charity_name") @db.VarChar(150)
+  charityNumber String? @map("charity_number") @db.VarChar(20)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("account_profiles")
+}
+
 model Organisation {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -117,6 +140,13 @@ model RestaurantLocation {
   country String @default("GB") @db.Char(2)
   timeZone String @default("Europe/London") @map("time_zone")
   currency String @default("GBP") @db.Char(3)
+  // Collection address shown to charities and individuals on live offers.
+  // Nullable for restaurants created before addresses were collected.
+  addressLine1 String? @map("address_line1") @db.VarChar(120)
+  addressLine2 String? @map("address_line2") @db.VarChar(120)
+  town String? @db.VarChar(80)
+  postcode String? @db.VarChar(8)
+  collectionPhone String? @map("collection_phone") @db.VarChar(20)
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
@@ -443,7 +473,7 @@ enum RedistributionOfferMode {
 
 enum RedistributionOfferAudience {
   EVERYONE
-  ORGANISATIONS
+  CHARITIES
   INDIVIDUALS
 }
 

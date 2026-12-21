@@ -122,3 +122,4 @@
 .importFileError { margin: 0 24px 24px; }
 @media (max-width: 639px) { .entryMethods { padding-inline: 18px; gap: 8px; } .entryMethods button { padding: 10px; gap: 7px; font-size: 13px; } .uploadBox { padding: 28px 16px 22px; } .importFileError { margin-inline: 18px; } }
 @media (prefers-reduced-motion: reduce) { .uploadBox { transition: none; } }
+.addressFields{display:contents;margin:0;padding:0;border:0}

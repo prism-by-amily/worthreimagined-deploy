@@ -5,9 +5,10 @@ import { uuid } from "@/lib/inventory/validation";
 import { printedDateStatus } from "@/lib/expiry/presentation";
 import type { ActionView } from "@/lib/expiry/actions";
 import type { Unit } from "@/lib/inventory/types";
+import type { CollectionAddress } from "@/lib/accounts/input";
 
 export const offerStatuses = { PLANNED: "Planned", AVAILABLE: "Available", NEEDS_REVIEW: "Needs review", EXPIRED: "Expired", CANCELLED: "Cancelled", DELETED: "Deleted" } as const;
-export const audienceLabels = { EVERYONE: "Everyone", ORGANISATIONS: "Organisations only", INDIVIDUALS: "Individuals only" } as const;
+export const audienceLabels = { EVERYONE: "Everyone", CHARITIES: "Charities only", INDIVIDUALS: "Individuals only" } as const;
 export type OfferStatus = keyof typeof offerStatuses;
 export type OfferMode = "DONATION" | "SALE";
 export type OfferAudience = keyof typeof audienceLabels;
@@ -22,7 +23,8 @@ export type OfferView = { id: string; source: "plan" | "offer"; status: OfferSta
 export type OfferSearch = { q: string; status: "all" | OfferStatus; mode: "all" | OfferMode; page: number };
 export type OfferCounts = Record<OfferStatus, number>;
 /** `counts` follows the search box and offer type, like the list. */
-export type OfferListing = { items: OfferView[]; search: OfferSearch; total: number; pages: number; counts: OfferCounts; locationId: string; locationName: string; timeZone: string; currency: string; canManage: boolean; asOf: string };
+/** `address` is null until a manager adds one; offers stay hidden from recipients until then. */
+export type OfferListing = { items: OfferView[]; search: OfferSearch; total: number; pages: number; counts: OfferCounts; locationId: string; locationName: string; address: CollectionAddress | null; timeZone: string; currency: string; canManage: boolean; asOf: string };
 export type CandidateListing = { items: PlannedStock[]; page: number; pages: number; total: number; locationId: string; timeZone: string; currency: string };
 export function offerSearch(params: Record<string, string | string[] | undefined>): OfferSearch {
   const first = (key: string) => { const value = params[key]; return Array.isArray(value) ? value[0] ?? "" : value ?? ""; };

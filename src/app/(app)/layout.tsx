@@ -3,6 +3,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentUser } from "@/lib/organisations";
+import { homePath } from "@/lib/accounts/input";
+import { profileFor } from "@/lib/accounts/profile";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { PrismLoadingScreen } from "@/components/prism-loader";
 import { getInventoryBootstrap } from "@/lib/inventory/context";
@@ -13,6 +15,10 @@ async function AuthenticatedShell({ children }: { children: ReactNode }) {
   const user = await currentUser();
   if (!user) redirect("/auth/sign-in");
   if (user.emailVerified !== true) redirect("/auth/verify-email");
+  // The restaurant app is for organisation accounts only. Recipients go to
+  // Available food; accounts without a type finish set-up first.
+  const profile = await profileFor(user.id);
+  if (profile?.kind !== "ORGANISATION") redirect(homePath({ signedIn: true, verified: true, kind: profile?.kind ?? null }));
   const bootstrap = await getInventoryBootstrap(user.id);
   const sidebarExpanded = (await cookies()).get(SIDEBAR_COOKIE)?.value === "expanded";
   // Pass display data only; never serialize credentials or the session object.

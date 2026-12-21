@@ -37,6 +37,7 @@ const endpoints = [
   "redistribution/offers/[id]", "redistribution/offers/[id]/cancel", "redistribution/offers/[id]/restore",
   "inventory/containers/[id]", "inventory/batches/[id]", "inventory/overview",
   "products/[id]/opening-rule", "restaurant-locations/[id]/members",
+  "account", "restaurant-locations/[id]/address",
 ];
 for (const endpoint of endpoints) {
   const route = await import(`../../src/app/api/${endpoint}/route.ts`);
