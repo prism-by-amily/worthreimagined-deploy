@@ -1,6 +1,7 @@
 import "server-only";
 import { getDb } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
+import { buildHorizon } from "@/lib/dashboard/horizon";
 import type { DashboardSummary, MetricQuality } from "@/lib/dashboard/types";
 import { locationContext, type InventoryContext } from "./context";
 import { Decimal } from "./quantities";
@@ -9,7 +10,7 @@ import { expiryWindowEnd } from "./expiry";
 import { batchActionPlans } from "@/lib/expiry/plan-summaries";
 
 type SummaryRow = {
-  id: string; productId: string; quantityQuality: "VERIFIED" | "ESTIMATED";
+  id: string; code: string; productId: string; productName: string; quantityQuality: "VERIFIED" | "ESTIMATED";
   dateType: "USE_BY" | "BEST_BEFORE" | "NOT_APPLICABLE" | "UNKNOWN";
   printedDeadlineAt: Date | null; deadlineAt: Date | null; openingDeadlineAt: Date | null;
   remainingQuantity: Prisma.Decimal; usableQuantity: Prisma.Decimal;
@@ -26,7 +27,7 @@ export async function inventoryOverview(context: InventoryContext) {
     const fresh = await locationContext(context.userId, context.locationId, tx);
     if (fresh.organisationId !== context.organisationId) throw new InventoryError(409, "The organisation context changed.");
     return tx.$queryRaw<SummaryRow[]>`
-      SELECT b.id, b.product_id AS "productId", b.quantity_quality AS "quantityQuality",
+      SELECT b.id, b.internal_code AS code, b.product_id AS "productId", p.name AS "productName", b.quantity_quality AS "quantityQuality",
              b.date_type AS "dateType", b.printed_deadline_at AS "printedDeadlineAt",
              CASE WHEN b.tracking_mode = 'BULK' THEN b.printed_deadline_at ELSE c.deadline END AS "deadlineAt",
              c.opening_deadline AS "openingDeadlineAt",
@@ -40,6 +41,7 @@ export async function inventoryOverview(context: InventoryContext) {
              b.rejected_quantity AS "rejectedQuantity", b.total_purchase_cost AS "totalPurchaseCost",
              b.currency, b.verification_flags AS "verificationFlags"
       FROM inventory_batches b
+      JOIN products p ON p.id = b.product_id AND p.organisation_id = b.organisation_id
       LEFT JOIN LATERAL (
         SELECT SUM(i.remaining_quantity) AS remaining,
                SUM(i.remaining_quantity) FILTER (WHERE i.after_opening_deadline_at IS NULL OR i.after_opening_deadline_at > ${at}) AS usable,
@@ -63,6 +65,11 @@ export async function inventoryOverview(context: InventoryContext) {
   const windowEnd = expiryWindowEnd(asOf, context.timeZone);
   const upcoming = usable.filter((row) => row.deadlineAt && row.deadlineAt.getTime() > at.getTime() && row.deadlineAt.getTime() <= windowEnd.getTime());
   const urgent = upcoming.filter((row) => row.deadlineAt!.getTime() <= at.getTime() + 86400000);
+  const byOpening = (row: SummaryRow) => row.openingDeadlineAt !== null && row.deadlineAt?.getTime() === row.openingDeadlineAt.getTime();
+  // An after-opening limit is a hard stop like a use-by, whatever the printed date means.
+  const horizon = buildHorizon(usable.filter((row) => row.deadlineAt && row.deadlineAt > at).map((row) => ({
+    code: row.code, name: row.productName, opened: byOpening(row), at: row.deadlineAt!, kind: row.dateType === "BEST_BEFORE" && !byOpening(row) ? "best_before" : "use_by",
+  })), asOf, context.timeZone);
   let knownValue = new Decimal(0);
   let unknownCostBatchCount = 0;
   for (const row of usable) {
@@ -74,7 +81,7 @@ export async function inventoryOverview(context: InventoryContext) {
   const expiryCount = (items: SummaryRow[]) => ({ ...count(items.length), source: { ...source, dateTypeCounts: {
     useBy: items.filter((row) => row.dateType === "USE_BY").length,
     bestBefore: items.filter((row) => row.dateType === "BEST_BEFORE").length,
-    opened: items.filter((row) => row.openingDeadlineAt && row.deadlineAt?.getTime() === row.openingDeadlineAt.getTime()).length,
+    opened: items.filter(byOpening).length,
   } } });
   const summary: DashboardSummary = {
     scope: { state: "verified", organisationId: context.organisationId, locationId: context.locationId, timeZone: context.timeZone }, asOf,
@@ -85,6 +92,7 @@ export async function inventoryOverview(context: InventoryContext) {
   };
   return {
     summary,
+    horizon,
     exceptions: {
       quarantinedBatches: rows.filter((row) => new Decimal(row.quarantinedQuantity).gt(0)).length,
       rejectedBatches: rows.filter((row) => new Decimal(row.rejectedQuantity).gt(0)).length,

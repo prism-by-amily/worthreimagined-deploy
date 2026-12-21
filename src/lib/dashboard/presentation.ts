@@ -7,9 +7,9 @@ const descriptions: Record<DashboardMetricKey, string> = {
   totalStockBatches: "Active stock batches",
   expiringSoon: "Within 10 days",
   urgentExpiries: "Within 24 hours",
-  inventoryValue: "Current purchase value",
+  inventoryValue: "What you paid for what’s in stock",
   stockAtRisk: "Estimated potential loss",
-  predictedSurplus: "Batches likely to be left over",
+  predictedSurplus: "Batches, estimated from your stock checks",
 };
 
 function available<M extends Metric<unknown>>(metric: M): metric is Extract<M, { state: "ready" | "empty" }> {
@@ -47,14 +47,14 @@ export function getDashboardCardContent(summary: DashboardSummary, key: Dashboar
         const stock = summary.totalStockBatches;
         if (!available(stock)) return unavailable();
         value = formatCount(stock.value.batches);
-        description = `${formatCount(stock.value.uniqueProducts)} unique products`;
+        description = `${formatCount(stock.value.uniqueProducts)} different ${stock.value.uniqueProducts === 1 ? "product" : "products"}`;
         break;
       }
       case "inventoryValue": {
         const valuation = summary.inventoryValue;
         if (!available(valuation)) return unavailable();
         value = formatMoney(valuation.value.knownValue);
-        if (!valuation.value.complete) description = `Known costs only · ${formatCount(valuation.value.unknownCostBatchCount)} uncosted batches`;
+        if (!valuation.value.complete) description = `Leaves out ${formatCount(valuation.value.unknownCostBatchCount)} ${valuation.value.unknownCostBatchCount === 1 ? "batch" : "batches"} with no recorded cost`;
         break;
       }
       case "stockAtRisk": {

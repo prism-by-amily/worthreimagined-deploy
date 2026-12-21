@@ -3,16 +3,21 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { getDb } from "@/lib/db";
 import { locationContext, type InventoryContext } from "@/lib/inventory/context";
+import { inventoryOverview } from "@/lib/inventory/queries";
+import { expiryAttention, listExpiries } from "@/lib/expiry/list";
+import { expirySearch } from "@/lib/expiry/presentation";
 import { registerStock } from "@/lib/inventory/register-stock";
 import type { BatchInput } from "@/lib/inventory/types";
 import { parseRegistration } from "@/lib/inventory/validation";
 import { parseCreate, parseMovement, parseReconciliation } from "@/lib/stock/domain";
 import { recordMovement } from "@/lib/stock/movements";
 import { changeReconciliation, createReconciliation, getReconciliation } from "@/lib/stock/reconciliations";
-import { balances, consumptionHistory, countPlan, movementHistory, outlookList, predictedSurplus, reconciliationHistory, savePolicy, stockOptions, surplusList } from "@/lib/stock/queries";
+import { balances, consumptionHistory, countPlan, movementHistory, outlookList, kitchenToday, reconciliationHistory, savePolicy, stockOptions, surplusList } from "@/lib/stock/queries";
 import { spare } from "@/lib/stock/surplus-list";
 import { saveActionPlan } from "@/lib/expiry/action-plans";
 import { parseActionInput } from "@/lib/expiry/actions";
+import { createOffer, listOffers } from "@/lib/redistribution/service";
+import { offerSearch } from "@/lib/redistribution/offers";
 
 if(process.env.WORTH_STOCK_TEST_BRANCH!=="br-cold-star-bjor2qkc"||!new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-curly-cherry-bje2gs7w"))throw new Error("Run only through the guarded schema-only synthetic stock-engine branch script.");
 const db=getDb();
@@ -213,10 +218,25 @@ test("stock engine on isolated synthetic restaurant data",async t=>{
    const [lot]=find("Surplus chicken").batches;assert.equal(lot.plan,null);assert.equal(lot.eligible,"20000");assert.equal(Number(lot.unitCost),.0062);assert.equal(lot.safe?.unproven,null);assert(Number(spare(lot,0))>3000);assert.equal(lot.safe?.levels.length,4);
    // The same amount as the ingredient's own forecast, from the same counts.
    const own=(await consumptionHistory(k,new URLSearchParams({groupBy:"ingredient",productId:chicken.id}))).ingredients![0].surplus;assert(own?.state==="ready");assert(Math.abs(Number(own.batches[0].quantity)-Number(lot.safe!.levels[0].quantity))<=10);
-   assert.deepEqual(await predictedSurplus(k,new Date()),{checked:5,batches:4});
+   const today=await kitchenToday(k,new Date()),due=await countPlan(k);assert.deepEqual(today.surplus,{checked:5,batches:4});assert.deepEqual(today.counts,{due:due.due,urgent:due.urgent});
+   for(const context of [k,c]){
+    const [{summary,horizon},attention,{counts}]=await Promise.all([inventoryOverview(context),expiryAttention(context),listExpiries(context,expirySearch({}))]);
+    assert.deepEqual(attention,{pastUseBy:counts.expired,pastBestBefore:counts.review,undated:counts.unknown});
+    const ten=horizon.days.slice(0,11).reduce((sum,day)=>sum+day.useBy+day.bestBefore,0);assert.equal(ten,summary.expiringSoon.state==="ready"||summary.expiringSoon.state==="empty"?summary.expiringSoon.value:null);
+    const items=horizon.days.flatMap(day=>day.items);for(const item of items){const row=await db.inventoryBatch.findFirstOrThrow({where:{organisationId:context.organisationId,restaurantLocationId:context.locationId,internalCode:item.code},include:{product:true}});assert.equal(row.product.name,item.name);}
+    if(context===k)assert(items.length>0);
+   }
    const [box]=find("Surplus cartons").batches;assert.equal(box.eligible,"20000");assert.equal(box.unitCost,null);
    const plan=await saveActionPlan(k,lot.id!,parseActionInput({expectedLocationId:k.locationId,expectedRevision:0,requestKey:randomUUID(),kind:"REDISTRIBUTE",status:"PLANNED",quantity:spare(lot,0),dueAt:new Date(Date.parse(lot.at)-day/2).toISOString(),notes:"Synthetic surplus plan"}));
    const after=(await surplusList(k)).items.find(item=>item.name==="Surplus chicken")!.batches[0];assert.deepEqual(after.plan,{kind:"REDISTRIBUTE",status:"PLANNED",quantity:plan.plan.quantity,revision:1});assert.equal(after.safe!.stock.split(".")[0].length,5);
+   // Tiles follow the search, and planned food comes before open offers.
+   const none={PLANNED:0,AVAILABLE:0,NEEDS_REVIEW:0,EXPIRED:0,CANCELLED:0,DELETED:0},soon=Date.now();
+   const listed=await listOffers(k,offerSearch({}));assert.deepEqual(listed.counts,{...none,PLANNED:1});assert.equal(listed.total,1);
+   await createOffer(k,{expectedLocationId:k.locationId,planId:plan.plan.id,expectedRevision:1,requestKey:randomUUID(),quantity:"1000",mode:"SALE",audience:"EVERYONE",priceMinor:150,collectionStart:new Date(soon+600000).toISOString(),collectionEnd:new Date(soon+3600000).toISOString(),notes:""});
+   const both=await listOffers(k,offerSearch({}));assert.deepEqual(both.items.map(item=>item.status),["PLANNED","AVAILABLE"]);assert.equal(both.total,2);
+   const sales=await listOffers(k,offerSearch({mode:"SALE",q:"surplus chick"}));assert.deepEqual(sales.counts,{...none,AVAILABLE:1});assert.equal(sales.items.length,1);
+   const missed=await listOffers(k,offerSearch({q:"no such food",status:"PLANNED"}));assert.equal(missed.total,0);assert.deepEqual(missed.counts,none);
+   assert.deepEqual((await listOffers(c,offerSearch({}))).counts,none);
    assert(!(await surplusList(c)).items.some(item=>names.includes(item.name)),"another restaurant's stock is never listed");
   });
   await t.test("ingredient picker filters the full catalogue across pages and categories, and the count plan follows policies and open checks",async()=>{

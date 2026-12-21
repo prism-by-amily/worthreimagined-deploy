@@ -1,8 +1,8 @@
-import { DashboardKpiSkeleton } from "@/components/dashboard/dashboard-kpis";
+import { DashboardSkeleton } from "@/components/dashboard/dashboard-view";
 
 export default function DashboardLoading() {
   return <>
-    <div className="app-page-heading"><h1>Dashboard</h1><p>Your inventory at a glance.</p></div>
-    <DashboardKpiSkeleton />
+    <div className="app-page-heading"><h1>Dashboard</h1><p>What your kitchen needs today, and the two weeks ahead.</p></div>
+    <DashboardSkeleton />
   </>;
 }

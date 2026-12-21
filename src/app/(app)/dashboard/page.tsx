@@ -4,14 +4,14 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { currentUser } from "@/lib/organisations";
 import { getDashboardSummary } from "@/lib/dashboard/summary";
-import { DashboardKpiGrid, DashboardKpiSkeleton } from "@/components/dashboard/dashboard-kpis";
+import { DashboardSkeleton, DashboardView } from "@/components/dashboard/dashboard-view";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-async function DashboardStatistics() {
-  const summary = await getDashboardSummary();
-  if (!summary) redirect("/auth/sign-in");
-  return <DashboardKpiGrid summary={summary} />;
+async function KitchenToday() {
+  const dashboard = await getDashboardSummary();
+  if (!dashboard) redirect("/auth/sign-in");
+  return <DashboardView dashboard={dashboard} />;
 }
 
 export default async function DashboardPage() {
@@ -20,7 +20,7 @@ export default async function DashboardPage() {
   if (!user) redirect("/auth/sign-in");
   if (user.emailVerified !== true) redirect("/auth/verify-email");
   return <>
-    <div className="app-page-heading"><h1>Dashboard</h1><p>Your inventory at a glance.</p></div>
-    <Suspense fallback={<DashboardKpiSkeleton />}><DashboardStatistics /></Suspense>
+    <div className="app-page-heading"><h1>Dashboard</h1><p>What your kitchen needs today, and the two weeks ahead.</p></div>
+    <Suspense fallback={<DashboardSkeleton />}><KitchenToday /></Suspense>
   </>;
 }

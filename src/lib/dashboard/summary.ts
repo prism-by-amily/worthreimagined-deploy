@@ -3,21 +3,27 @@ import { verifiedUser } from "@/lib/organisations";
 import { activeContext } from "@/lib/inventory/context";
 import { InventoryError, missingInventorySchema } from "@/lib/inventory/errors";
 import { inventoryOverview } from "@/lib/inventory/queries";
-import { predictedSurplus } from "@/lib/stock/queries";
-import type { DashboardSummary } from "./types";
+import { expiryAttention } from "@/lib/expiry/list";
+import { expiryDates } from "@/lib/expiry/presentation";
+import { kitchenToday } from "@/lib/stock/queries";
+import type { Dashboard } from "./types";
 
-export async function getDashboardSummary(): Promise<DashboardSummary | null> {
+/** A failed extra must not hide the rest of the dashboard. */
+const optional = <T>(name: string, load: Promise<T>) => load.catch((error: unknown) => { console.error(`${name} is unavailable.`, error); return null; });
+
+export async function getDashboardSummary(): Promise<Dashboard | null> {
   if (!(await verifiedUser())) return null;
 
   try {
     const context = await activeContext();
     const generatedAt = new Date();
-    const [{ summary }, forecast] = await Promise.all([
+    const [{ summary, horizon }, kitchen, attention] = await Promise.all([
       inventoryOverview(context),
-      // A failed forecast must not hide the rest of the dashboard.
-      predictedSurplus(context, generatedAt).catch((error: unknown) => { console.error("Predicted surplus is unavailable.", error); return null; }),
+      optional("The surplus forecast", kitchenToday(context, generatedAt)),
+      optional("The expiry reminder count", expiryAttention(context)),
     ]);
-    return { ...summary, predictedSurplus: forecast === null ? { state: "error", message: "The surplus forecast couldn’t be loaded." }
+    const forecast = kitchen && kitchen.surplus;
+    return { ...summary, horizon, attention, counts: kitchen && kitchen.counts, refreshAt: expiryDates(generatedAt.toISOString(), context.timeZone).refreshAt, predictedSurplus: forecast === null ? { state: "error", message: "The surplus forecast couldn’t be loaded." }
       // Without one usable forecast, zero would claim that nothing is at risk.
       : !forecast.checked || !summary.asOf ? { state: "unavailable", reason: "forecast_not_available" }
       : { state: forecast.batches ? "ready" : "empty", value: forecast.batches, quality: "estimated", source: {
@@ -30,7 +36,7 @@ export async function getDashboardSummary(): Promise<DashboardSummary | null> {
   // usable while the separately reviewed inventory migration awaits deployment.
   return {
     scope: { state: "unselected", reason: "location_source_unavailable" },
-    asOf: null,
+    asOf: null, horizon: null, attention: null, counts: null, refreshAt: null,
     totalStockBatches: { state: "unavailable", reason: "inventory_not_connected" },
     expiringSoon: { state: "unavailable", reason: "inventory_not_connected" },
     urgentExpiries: { state: "unavailable", reason: "inventory_not_connected" },
