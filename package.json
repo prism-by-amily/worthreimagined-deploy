@@ -8,7 +8,7 @@
   },
   "scripts": {
     "test:css-hmr": "node --experimental-transform-types --test tests/css-hmr.test.mjs",
-    "test:auth": "node --experimental-transform-types --test tests/auth/client-session.test.mjs && node --conditions=react-server --experimental-transform-types --test tests/auth/verification.test.mjs tests/auth/verification-context.test.mjs",
+    "test:auth": "node --experimental-transform-types --test tests/auth/client-session.test.mjs tests/auth/security-headers.test.mjs && node --conditions=react-server --experimental-transform-types --test tests/auth/verification.test.mjs tests/auth/verification-context.test.mjs",
     "test:neon": "node scripts/test-neon.ts",
     "test:inventory": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/inventory/unit.test.ts tests/inventory/csv-import.test.ts tests/inventory/expiry-management.test.ts tests/inventory/expiry-actions.test.ts tests/inventory/redistribution.test.ts",
     "test:inventory:integration": "node scripts/inventory-dev.mjs integration",

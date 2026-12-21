@@ -583,3 +583,22 @@ production copy and a successful synthetic integration run. Run `npm run test:st
 `npm run test:stock:integration` for the new suites. Full architecture, permissions,
 API bodies, migration/preview instructions and limitations are documented in
 [docs/stock-engine.md](docs/stock-engine.md).
+
+## Security headers and CI
+
+Every response now sends HSTS (two years, including subdomains), a baseline
+Content-Security-Policy (`frame-ancestors 'none'`, `object-src 'none'`,
+`base-uri 'self'`, `form-action 'self'`), `Permissions-Policy` denying camera,
+microphone, geolocation and payment, and `Cross-Origin-Opener-Policy:
+same-origin`, alongside the existing nosniff, frame and referrer headers. The
+list lives in `securityHeaders` in `next.config.ts` and is checked by
+`tests/auth/security-headers.test.mjs` (part of `npm run test:auth`).
+`script-src` is deliberately not restricted yet: a nonce-based policy needs
+every page rendered dynamically and the Neon Auth proxy wrapped, which is a
+separate change. If a feature later needs the camera (for example in-browser QR
+scanning), change `camera=()` to `camera=(self)`.
+
+Pull requests run `.github/workflows/ci.yml`: typecheck, lint, the three
+database-free test suites and `npm audit --omit=dev --audit-level=high`.
+Dependabot (`.github/dependabot.yml`) opens weekly npm and monthly Actions
+update PRs.
