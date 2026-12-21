@@ -59,7 +59,7 @@
     "jsqr": "^1.4.0",
     "prisma": "7.10.1",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5.9.0"
+    "typescript": "^7.1.2"
   },
   "overrides": {
     "@prisma/config": {
