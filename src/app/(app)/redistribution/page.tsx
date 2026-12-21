@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { RedistributionFrame } from "@/components/redistribution/redistribution-frame";
 import { RedistributionWorkspace } from "@/components/redistribution/redistribution-workspace";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
@@ -25,5 +26,5 @@ export default async function RedistributionPage({ searchParams }: { searchParam
   const loaded = await load(offerSearch(await searchParams));
   if (loaded.state === "ready") return <RedistributionWorkspace key={loaded.listing.locationId} listing={loaded.listing} />;
   const unavailable = loaded.state === "unavailable";
-  return <><div className="app-page-heading"><h1>Redistribution</h1><p>Give good food its next purpose.</p></div><section className="app-error-panel"><h2>{unavailable ? "Redistribution setup is not available yet" : "Choose a restaurant"}</h2><p>{unavailable ? "The offers database needs to be activated for this environment." : "Select a restaurant in the header to see its plans and offers."}</p></section></>;
+  return <RedistributionFrame><section className="app-error-panel"><h2>{unavailable ? "Redistribution setup is not available yet" : "Choose a restaurant"}</h2><p>{unavailable ? "The offers database needs to be activated for this environment." : "Select a restaurant in the header to see its plans and offers."}</p></section></RedistributionFrame>;
 }

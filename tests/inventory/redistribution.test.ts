@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { offerBlock, offerHref, offerSearch, offerUnit, parseOfferInput, validateOffer, type OfferInput, type PlannedStock } from "@/lib/redistribution/offers";
+import { collectionWindow, liveTotal, offerBlock, offerHref, offerSearch, offerUnit, parseOfferInput, validateOffer, type OfferInput, type PlannedStock } from "@/lib/redistribution/offers";
 import { missingInventorySchema } from "@/lib/inventory/errors";
 
 const now = "2026-12-11T12:00:00Z";
@@ -43,6 +43,15 @@ describe("real redistribution offers", () => {
     assert.equal(offerHref({ q: "Juice & tea", status: "PLANNED", mode: "all", page: 8 }, { page: 2 }), "/redistribution?q=Juice+%26+tea&status=PLANNED&page=2");
     assert.deepEqual(offerUnit("ML"), { label: "l", factor: 1000 });
     assert.deepEqual(offerUnit("G"), { label: "kg", factor: 1000 });
+  });
+  it("totals the page without counting deleted offers", () => {
+    const counts = { PLANNED: 0, AVAILABLE: 0, NEEDS_REVIEW: 0, EXPIRED: 4, CANCELLED: 1, DELETED: 9 };
+    assert.equal(liveTotal(counts), 5);
+  });
+  it("shows collection times in the restaurant's time zone", () => {
+    assert.deepEqual(collectionWindow("2026-12-20T14:00:00Z", "2026-12-20T15:30:00Z", "Europe/London"), { day: "Sun 20 Dec", time: "14:00 to 15:30" });
+    assert.deepEqual(collectionWindow("2026-07-20T22:30:00Z", "2026-07-21T08:00:00Z", "Europe/London"), { day: "Mon 20 Jul", time: "23:30 to Tue 21 Jul, 09:00" });
+    assert.equal(collectionWindow("2026-12-21T02:00:00Z", "2026-12-21T03:00:00Z", "America/New_York").day, "Sun 20 Dec");
   });
   it("recognises a pending table migration without hiding unrelated query errors", () => {
     assert(missingInventorySchema({ code: "P2021" }));

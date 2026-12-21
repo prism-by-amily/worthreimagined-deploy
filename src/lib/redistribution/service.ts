@@ -7,9 +7,8 @@ import { InventoryError } from "@/lib/inventory/errors";
 import { recordedProduct } from "@/lib/inventory/listing";
 import { Decimal } from "@/lib/inventory/quantities";
 import { actionView, planSelect } from "@/lib/expiry/action-plans";
-import { offerBlock, validateOffer, type OfferInput, type OfferListing, type OfferSearch, type OfferStatus, type PlannedStock } from "./offers";
+import { liveTotal, OFFER_PAGE_SIZE as PAGE_SIZE, offerBlock, offerGroups, validateOffer, type OfferCounts, type OfferInput, type OfferListing, type OfferSearch, type OfferStatus, type PlannedStock } from "./offers";
 
-const PAGE_SIZE = 25;
 const stockSelect = { ...planSelect, batchId: true, unit: true, batch: { select: {
   internalCode: true, manufacturerBatchNumber: true, dateType: true, printedExpiryDate: true, printedDeadlineAt: true, quantityPerContainer: true, productSnapshot: true,
   product: { select: { name: true, brand: true } }, storage: { select: { name: true } },
@@ -89,13 +88,13 @@ export async function listOffers(context: InventoryContext, search: OfferSearch)
   return getDb().$transaction(async (tx) => {
     const fresh = await freshContext(context, tx);
     const at = new Date(); const base = facts(fresh, at);
-    const where = Prisma.sql`WHERE ((${search.status} = 'all' AND status <> 'DELETED') OR status = ${search.status}) AND (${search.mode} = 'all' OR mode = ${search.mode}) AND strpos(lower(search_text), lower(${search.q})) > 0`;
-    const counts = { PLANNED: 0, AVAILABLE: 0, NEEDS_REVIEW: 0, EXPIRED: 0, CANCELLED: 0, DELETED: 0 };
-    const groups = await tx.$queryRaw<{ status: OfferStatus; count: bigint }[]>(Prisma.sql`${base} SELECT status, count(*) FROM rows GROUP BY status`);
+    const matches = Prisma.sql`((${search.mode} = 'all' OR mode = ${search.mode}) AND strpos(lower(search_text), lower(${search.q})) > 0)`;
+    const where = Prisma.sql`WHERE ((${search.status} = 'all' AND status <> 'DELETED') OR status = ${search.status}) AND ${matches}`;
+    const counts: OfferCounts = { PLANNED: 0, AVAILABLE: 0, NEEDS_REVIEW: 0, EXPIRED: 0, CANCELLED: 0, DELETED: 0 };
+    const groups = await tx.$queryRaw<{ status: OfferStatus; count: bigint }[]>(Prisma.sql`${base} SELECT status, count(*) FROM rows WHERE ${matches} GROUP BY status`);
     for (const group of groups) counts[group.status] = Number(group.count);
-    const [{ count }] = await tx.$queryRaw<{ count: bigint }[]>(Prisma.sql`${base} SELECT count(*) FROM rows ${where}`);
-    const total = Number(count); const pages = Math.max(1, Math.ceil(total / PAGE_SIZE)); const page = Math.min(search.page, pages);
-    const keys = await tx.$queryRaw<RowKey[]>(Prisma.sql`${base} SELECT id, source, status, "planId", eligible, allocated, available FROM rows ${where} ORDER BY sort_at DESC, id DESC, source LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`);
+    const total = search.status === "all" ? liveTotal(counts) : counts[search.status]; const pages = Math.max(1, Math.ceil(total / PAGE_SIZE)); const page = Math.min(search.page, pages);
+    const keys = await tx.$queryRaw<RowKey[]>(Prisma.sql`${base} SELECT id, source, status, "planId", eligible, allocated, available FROM rows ${where} ORDER BY array_position(${[...offerGroups]}::text[], status), sort_at DESC, id DESC, source LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`);
     const plans = await tx.expiryActionPlan.findMany({ where: { id: { in: keys.map((row) => row.planId) }, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId }, select: stockSelect });
     const offers = await tx.redistributionOffer.findMany({ where: { id: { in: keys.filter((row) => row.source === "offer").map((row) => row.id) }, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId } });
     const planMap = new Map(plans.map((plan) => [plan.id, plan])); const offerMap = new Map(offers.map((offer) => [offer.id, offer]));

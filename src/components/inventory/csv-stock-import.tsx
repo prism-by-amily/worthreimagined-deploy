@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, CloudUpload, Download, FileSpreadsheet, Upload } from "lucide-react";
+import { Check, CloudUpload, Download, FileSpreadsheet, ThumbsDown, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CSV_MAX_BYTES, csvFields, detectCsvMapping, readStockCsv, type CsvDefaults, type CsvField, type CsvImportRequest, type CsvMapping, type CsvPreview, type CsvTable } from "@/lib/inventory/csv-import";
 import { localNow, localReceivedAt } from "@/lib/inventory/deadlines";

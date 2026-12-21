@@ -201,47 +201,50 @@ async function forecasts(tx: Prisma.TransactionClient, c: InventoryContext, asOf
 /** Today's counts for the whole kitchen. Read only; the rota is worked out, never stored. */
 export async function countPlan(c: InventoryContext) {
   return stockTransaction(c, c.locationId, async (tx, fresh) => {
-    const s = scope(fresh), asOf = new Date();
-    const batches = Prisma.sql`b.organisation_id=${fresh.organisationId}::uuid AND b.restaurant_location_id=${fresh.locationId}::uuid`;
-    const [forecast, policies, open, places, sizes] = await Promise.all([
-      forecasts(tx, fresh, asOf),
-      tx.ingredientCheckPolicy.findMany({ where: s, select: { productId: true, frequencyHours: true } }),
-      tx.stockReconciliation.findMany({ where: { ...s, status: { in: ["DRAFT", "SUBMITTED"] } }, select: { productIds: true } }),
-      // Only ingredients with stock are counted. The area holding most of their lots comes first.
-      tx.$queryRaw<{ productId: string; unit: string; name: string; areaId: string | null; areaName: string | null }[]>(Prisma.sql`
-        SELECT p.id AS "productId", s.unit::text AS unit, p.name, l.id AS "areaId", l.name AS "areaName"
-        FROM (
-          SELECT b.product_id, b.unit, b.storage_location_id AS area_id FROM inventory_batches b WHERE ${batches} AND b.tracking_mode='BULK' AND b.bulk_available_quantity > 0
-          UNION ALL
-          SELECT b.product_id, b.unit, b.quarantine_storage_location_id FROM inventory_batches b WHERE ${batches} AND b.tracking_mode='BULK' AND b.bulk_quarantined_quantity > 0
-          UNION ALL
-          SELECT b.product_id, b.unit, i.storage_location_id FROM inventory_batches b
-          JOIN inventory_containers i ON i.batch_id=b.id AND i.organisation_id=b.organisation_id AND i.restaurant_location_id=b.restaurant_location_id
-          WHERE ${batches} AND b.tracking_mode='PACKAGED' AND i.remaining_quantity > 0
-        ) s JOIN products p ON p.id=s.product_id LEFT JOIN storage_locations l ON l.id=s.area_id
-        GROUP BY p.id, s.unit, p.name, l.id, l.name ORDER BY p.id, l.id IS NULL, COUNT(*) DESC, l.name
-      `),
-      // A check lists every batch and container an ingredient has ever had here.
-      tx.$queryRaw<{ productId: string; batches: number; rows: number }[]>(Prisma.sql`
-        SELECT b.product_id AS "productId", COUNT(DISTINCT b.id)::int AS batches, SUM(CASE WHEN b.tracking_mode='BULK' THEN 2 WHEN i.id IS NULL THEN 0 ELSE 1 END)::int AS rows
-        FROM inventory_batches b LEFT JOIN inventory_containers i ON b.tracking_mode='PACKAGED' AND i.batch_id=b.id AND i.organisation_id=b.organisation_id AND i.restaurant_location_id=b.restaurant_location_id
-        WHERE ${batches} GROUP BY b.product_id
-      `),
-    ]);
-    const counted = new Map(forecast.latest.map(row => [`${row.check.productId}/${row.check.unit}`, row]));
-    const hours = new Map(policies.map(row => [row.productId, row.frequencyHours])), size = new Map(sizes.map(row => [row.productId, row]));
-    const stocked = new Map<string, { unit: string; name: string; areas: CountArea[] }>();
-    for (const row of places) {
-      const item = stocked.get(row.productId) ?? { unit: row.unit, name: row.name, areas: [] };
-      stocked.set(row.productId, item);
-      if (row.areaId && !item.areas.some(area => area.id === row.areaId)) item.areas.push({ id: row.areaId, name: row.areaName! });
-    }
-    const items = [...stocked].map(([productId, { unit, name, areas }]) => {
-      const last = counted.get(`${productId}/${unit}`), { batches: lots = 1, rows = 1 } = size.get(productId) ?? {};
-      return { productId, name, areas, lots: forecast.current(productId, unit).lots, outlook: last?.outlook ?? null, lastCheck: last?.check.endAt ?? null, everyHours: hours.get(productId) ?? null, batches: lots, rows };
-    });
-    return buildCountPlan(items, new Set(open.flatMap(check => check.productIds)), asOf, fresh.timeZone);
+    const asOf = new Date();
+    return countsFrom(tx, fresh, await forecasts(tx, fresh, asOf), asOf);
   }, "read");
+}
+async function countsFrom(tx: Prisma.TransactionClient, fresh: InventoryContext, forecast: Awaited<ReturnType<typeof forecasts>>, asOf: Date) {
+  const s = scope(fresh);
+  const batches = Prisma.sql`b.organisation_id=${fresh.organisationId}::uuid AND b.restaurant_location_id=${fresh.locationId}::uuid`;
+  const [policies, open, places, sizes] = await Promise.all([
+    tx.ingredientCheckPolicy.findMany({ where: s, select: { productId: true, frequencyHours: true } }),
+    tx.stockReconciliation.findMany({ where: { ...s, status: { in: ["DRAFT", "SUBMITTED"] } }, select: { productIds: true } }),
+    // Only ingredients with stock are counted. The area holding most of their lots comes first.
+    tx.$queryRaw<{ productId: string; unit: string; name: string; areaId: string | null; areaName: string | null }[]>(Prisma.sql`
+      SELECT p.id AS "productId", s.unit::text AS unit, p.name, l.id AS "areaId", l.name AS "areaName"
+      FROM (
+        SELECT b.product_id, b.unit, b.storage_location_id AS area_id FROM inventory_batches b WHERE ${batches} AND b.tracking_mode='BULK' AND b.bulk_available_quantity > 0
+        UNION ALL
+        SELECT b.product_id, b.unit, b.quarantine_storage_location_id FROM inventory_batches b WHERE ${batches} AND b.tracking_mode='BULK' AND b.bulk_quarantined_quantity > 0
+        UNION ALL
+        SELECT b.product_id, b.unit, i.storage_location_id FROM inventory_batches b
+        JOIN inventory_containers i ON i.batch_id=b.id AND i.organisation_id=b.organisation_id AND i.restaurant_location_id=b.restaurant_location_id
+        WHERE ${batches} AND b.tracking_mode='PACKAGED' AND i.remaining_quantity > 0
+      ) s JOIN products p ON p.id=s.product_id LEFT JOIN storage_locations l ON l.id=s.area_id
+      GROUP BY p.id, s.unit, p.name, l.id, l.name ORDER BY p.id, l.id IS NULL, COUNT(*) DESC, l.name
+    `),
+    // A check lists every batch and container an ingredient has ever had here.
+    tx.$queryRaw<{ productId: string; batches: number; rows: number }[]>(Prisma.sql`
+      SELECT b.product_id AS "productId", COUNT(DISTINCT b.id)::int AS batches, SUM(CASE WHEN b.tracking_mode='BULK' THEN 2 WHEN i.id IS NULL THEN 0 ELSE 1 END)::int AS rows
+      FROM inventory_batches b LEFT JOIN inventory_containers i ON b.tracking_mode='PACKAGED' AND i.batch_id=b.id AND i.organisation_id=b.organisation_id AND i.restaurant_location_id=b.restaurant_location_id
+      WHERE ${batches} GROUP BY b.product_id
+    `),
+  ]);
+  const counted = new Map(forecast.latest.map(row => [`${row.check.productId}/${row.check.unit}`, row]));
+  const hours = new Map(policies.map(row => [row.productId, row.frequencyHours])), size = new Map(sizes.map(row => [row.productId, row]));
+  const stocked = new Map<string, { unit: string; name: string; areas: CountArea[] }>();
+  for (const row of places) {
+    const item = stocked.get(row.productId) ?? { unit: row.unit, name: row.name, areas: [] };
+    stocked.set(row.productId, item);
+    if (row.areaId && !item.areas.some(area => area.id === row.areaId)) item.areas.push({ id: row.areaId, name: row.areaName! });
+  }
+  const items = [...stocked].map(([productId, { unit, name, areas }]) => {
+    const last = counted.get(`${productId}/${unit}`), { batches: lots = 1, rows = 1 } = size.get(productId) ?? {};
+    return { productId, name, areas, lots: forecast.current(productId, unit).lots, outlook: last?.outlook ?? null, lastCheck: last?.check.endAt ?? null, everyHours: hours.get(productId) ?? null, batches: lots, rows };
+  });
+  return buildCountPlan(items, new Set(open.flatMap(check => check.productIds)), asOf, fresh.timeZone);
 }
 /** One light row per counted ingredient. */
 export async function outlookList(c: InventoryContext, search: URLSearchParams) {
@@ -301,11 +304,14 @@ export async function surplusList(c: InventoryContext): Promise<SurplusView> {
     return { items, asOf: asOf.toISOString(), currency: fresh.currency, checked, waiting: latest.length - checked - empty + uncounted };
   }, "read");
 }
-/** The dashboard's headline: batches likely to pass their use-by unused. */
-export async function predictedSurplus(c: InventoryContext, asOf: Date) {
+/** For the dashboard: batches likely to pass their use-by unused, and today's counts, from one forecast. */
+export async function kitchenToday(c: InventoryContext, asOf: Date) {
   return stockTransaction(c, c.locationId, async (tx, fresh) => {
-    const { latest } = await forecasts(tx, fresh, asOf);
-    return { checked: latest.filter(({ outlook }) => forecastable(outlook)).length, batches: new Set(latest.flatMap(({ outlook }) => likelyLosses(outlook).map(loss => loss.code))).size };
+    const forecast = await forecasts(tx, fresh, asOf), { latest } = forecast, { due, urgent } = await countsFrom(tx, fresh, forecast, asOf);
+    return {
+      surplus: { checked: latest.filter(({ outlook }) => forecastable(outlook)).length, batches: new Set(latest.flatMap(({ outlook }) => likelyLosses(outlook).map(loss => loss.code))).size },
+      counts: { due, urgent },
+    };
   }, "read");
 }
 export async function savePolicy(c: InventoryContext, value: unknown) {

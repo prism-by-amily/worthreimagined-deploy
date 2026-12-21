@@ -53,7 +53,7 @@ review/disposal plans, and past-use-by stock only allows disposal planning. Resc
 deadlines must precede the printed-date cutoff. Cooking/freezing plans never extend
 shelf life. Closing an existing plan retains its original action, amount and deadline.
 
-**Redistribution** shows planned stock and saved real offers under **Your offers**.
+**Redistribution** shows planned stock and saved real offers in one list.
 Saving or completing a plan records manager follow-through; it does not
 reserve/deplete stock, publish an offer, approve food safety, contact recipients or
 record a physical handover. Confirm quantities, suitability and collection separately.
@@ -74,10 +74,10 @@ environments need their own migration-status check and activation.
 ## Redistribution offers
 
 `/redistribution` uses the selected restaurant's real stock; there are no demo
-fixtures. **Your offers** combines active redistribution plans with saved offers.
-Unallocated plan balances appear as Planned rows. **Create offer** loads a fresh,
-searchable, paginated dropdown of those batches, preselecting the row when opened
-there. Managers can save a donation or priced offer with audience, quantity, local
+fixtures. One list combines active redistribution plans with saved offers, grouped by
+status with whatever needs a person first. Number tiles filter it and follow the search.
+Unallocated plan balances appear as Planned rows; choosing one opens **Create offer** in
+a side drawer with that batch selected. Search appears there when plans span several pages. Managers can save a donation or priced offer with audience, quantity, local
 collection window and notes. Assigned members can view offers.
 
 The server rechecks current membership, plan revision, accepted unopened/bulk
@@ -90,8 +90,8 @@ returning to a stale tab. Search, status/type filters and pagination run in the
 database. Creation/cancellation does not alter stock quantities or close the
 action plan; recipient claiming, payment and physical handover are separate flows.
 
-Managers can delete saved offers from the list or offer details after a confirmation.
-Deletion moves them to the Deleted tab and releases their allocation. Undo or Restore
+Managers can cancel, delete or restore an offer from its details drawer. Deleting asks for
+confirmation, moves the offer to the Deleted filter and releases its allocation. Undo or Restore
 recovers the saved terms; live offers must pass current stock, plan and deadline checks
 again. Cancelled/expired historical offers remain historical when restored. Deletion
 keeps the original retry key so a late creation retry cannot recreate a deleted offer.
@@ -220,7 +220,7 @@ brand background. `src/app/(app)` owns the authenticated application layout;
 route groups do not change public URLs. The shell verifies the session on the
 server and passes only the user's display name and email to client controls.
 Organisation APIs still use the existing membership-checked services. The
-dashboard shows its page heading and inventory KPI section without an
+dashboard shows its page heading and the next two weeks of dates without an
 organisation-management card.
 
 Shell components live in `src/components/app-shell`. Navigation is defined once
@@ -257,7 +257,7 @@ quarantined quantities, then optionally record purchase costs. Unknown costs,
 allergens and opening rules stay unknown. New catalogue drafts, receipt, batches,
 retained containers, movement events and idempotency result commit atomically.
 
-Open Inventory in the sidebar, the dashboard's total-stock card, or the View
+Open Inventory in the sidebar, the dashboard's stock figures, or the View
 inventory link after registration. The `/inventory` page shows batches for the
 selected restaurant, with search by product, brand, barcode, batch, supplier or
 invoice and filters for accepted, quarantined or rejected stock. Expand a batch
@@ -387,19 +387,27 @@ unassigned members and archived locations receive not-found responses. Scanning
 and printing do not open containers or calculate deadlines/countdowns. Opening
 and disposal actions remain for later steps.
 
-## Dashboard KPIs
+## Dashboard
 
-The existing cards now read actual batches for the verified restaurant and one
-snapshot. They exclude rejected/quarantined, consumed/discarded and expired use-by
-stock. Counts do not add incompatible quantity units. Expiry windows count each
-batch once and keep urgent stock a subset of the ten-day expiry window, with best-before
-quality dates distinguished. Purchase value covers usable stock and explicitly
-reports unknown-cost batches/partial valuations. Risk and surplus predictions
-remain unavailable. No restaurant is silently selected.
+The dashboard opens with the next 14 days. Each day shows the usable batches whose date
+falls in it, with use-by and best-before kept apart, and choosing a day lists the first
+few with links to Expiry Management. An after-opening limit counts as a use-by. Rejected,
+quarantined, consumed and past use-by stock is left out of the chart.
 
-Server-rendered cards, container-query grids and matched loading skeletons remain
-in `src/components/dashboard`. Development examples stay in `tests/fixtures` and
-are never imported by application code.
+“What to do next” links to past use-by stock, today's counts, likely surplus, past
+best-before stock and missing dates, in that order. Its expiry counts use the same rules
+as the Expiry Management filters, so those include held stock. If part of it fails to
+load, the page says so instead of saying nothing is due.
+
+Three cards show purchase value, batches in stock and predicted surplus. Value
+covers usable stock and states how many batches have no recorded cost. Predicted surplus
+stays “Not available” until a forecast is possible, and stock at risk is not shown
+because nothing calculates it yet. No restaurant is silently selected.
+
+The date, headline and to-do rules are in `src/lib/dashboard/horizon.ts`, tested by
+`tests/dashboard/horizon.test.ts`. `kitchenToday` reads the forecast once for both the
+surplus and the counts. Components are in `src/components/dashboard`. Examples stay in
+`tests/fixtures` and are never imported by application code.
 
 ## Inventory migrations and isolated verification
 

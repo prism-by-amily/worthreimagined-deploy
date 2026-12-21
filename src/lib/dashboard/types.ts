@@ -1,3 +1,5 @@
+import type { Attention, CountsDue, Horizon } from "./horizon";
+
 export type DashboardScope =
   | { state: "unselected"; reason: "location_source_unavailable" | "selection_required" }
   | { state: "verified"; organisationId: string; locationId: string; timeZone: string };
@@ -36,6 +38,9 @@ export interface DashboardSummary {
   stockAtRisk: Metric<Money, RiskSource>;
   predictedSurplus: Metric<number, ForecastSource>;
 }
+
+/** The summary plus what the page draws. A null part couldn't be loaded, or has no restaurant yet. */
+export type Dashboard = DashboardSummary & { horizon: Horizon | null; attention: Attention | null; counts: CountsDue | null; refreshAt: string | null };
 
 export type DashboardMetricKey = Exclude<keyof DashboardSummary, "scope" | "asOf">;
 

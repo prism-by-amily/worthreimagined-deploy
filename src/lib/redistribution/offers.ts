@@ -7,7 +7,7 @@ import type { ActionView } from "@/lib/expiry/actions";
 import type { Unit } from "@/lib/inventory/types";
 
 export const offerStatuses = { PLANNED: "Planned", AVAILABLE: "Available", NEEDS_REVIEW: "Needs review", EXPIRED: "Expired", CANCELLED: "Cancelled", DELETED: "Deleted" } as const;
-export const audienceLabels = { EVERYONE: "Organisations & individuals", ORGANISATIONS: "Organisations only", INDIVIDUALS: "Individuals only" } as const;
+export const audienceLabels = { EVERYONE: "Everyone", ORGANISATIONS: "Organisations only", INDIVIDUALS: "Individuals only" } as const;
 export type OfferStatus = keyof typeof offerStatuses;
 export type OfferMode = "DONATION" | "SALE";
 export type OfferAudience = keyof typeof audienceLabels;
@@ -20,7 +20,9 @@ export type PlannedStock = {
 };
 export type OfferView = { id: string; source: "plan" | "offer"; status: OfferStatus; stock: PlannedStock; quantity: string; mode: OfferMode | null; audience: OfferAudience | null; priceMinor: number; currency: string; collectionStart: string | null; collectionEnd: string | null; notes: string };
 export type OfferSearch = { q: string; status: "all" | OfferStatus; mode: "all" | OfferMode; page: number };
-export type OfferListing = { items: OfferView[]; search: OfferSearch; total: number; pages: number; counts: Record<OfferStatus, number>; locationId: string; locationName: string; timeZone: string; currency: string; canManage: boolean; asOf: string };
+export type OfferCounts = Record<OfferStatus, number>;
+/** `counts` follows the search box and offer type, like the list. */
+export type OfferListing = { items: OfferView[]; search: OfferSearch; total: number; pages: number; counts: OfferCounts; locationId: string; locationName: string; timeZone: string; currency: string; canManage: boolean; asOf: string };
 export type CandidateListing = { items: PlannedStock[]; page: number; pages: number; total: number; locationId: string; timeZone: string; currency: string };
 export function offerSearch(params: Record<string, string | string[] | undefined>): OfferSearch {
   const first = (key: string) => { const value = params[key]; return Array.isArray(value) ? value[0] ?? "" : value ?? ""; };
@@ -34,6 +36,18 @@ export function offerHref(search: OfferSearch, changes: Partial<OfferSearch> = {
   if (next.mode !== "all") params.set("mode", next.mode);
   if (next.page > 1) params.set("page", String(next.page));
   return `/redistribution${params.size ? `?${params}` : ""}`;
+}
+export const OFFER_PAGE_SIZE = 25;
+/** The order of the list. What needs a person comes first. */
+export const offerGroups = ["NEEDS_REVIEW", "PLANNED", "AVAILABLE", "EXPIRED", "CANCELLED", "DELETED"] as const satisfies readonly OfferStatus[];
+/** Deleted offers are only counted under Deleted. */
+export const liveTotal = (counts: OfferCounts) => offerGroups.reduce((sum, status) => status === "DELETED" ? sum : sum + counts[status], 0);
+
+/** A collection window in the restaurant's time zone, as a day and a time. */
+export function collectionWindow(start: string, end: string, timeZone: string): { day: string; time: string } {
+  const show = (value: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone, ...options }).format(new Date(value));
+  const day = (value: string) => show(value, { weekday: "short", day: "numeric", month: "short" }), time = (value: string) => show(value, { hour: "2-digit", minute: "2-digit" });
+  return { day: day(start), time: day(start) === day(end) ? `${time(start)} to ${time(end)}` : `${time(start)} to ${day(end)}, ${time(end)}` };
 }
 export function offerUnit(unit: Unit) { return unit === "ML" || unit === "L" ? { label: "l", factor: unit === "ML" ? 1000 : 1 } : unit === "G" || unit === "KG" ? { label: "kg", factor: unit === "G" ? 1000 : 1 } : { label: "piece", factor: 1 }; }
 export function parseOfferInput(value: unknown): OfferInput {

@@ -3,9 +3,37 @@ import { getDb } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { locationContext, type InventoryContext } from "@/lib/inventory/context";
 import { InventoryError } from "@/lib/inventory/errors";
+import type { Attention } from "@/lib/dashboard/horizon";
 import { batchActionPlans } from "./plan-summaries";
 import { Decimal } from "@/lib/inventory/quantities";
 import { EXPIRY_PAGE_SIZE, expiryDates, expiryViews, expiryViewWhere, type ExpiryCounts, type ExpiryListing, type ExpirySearch } from "./presentation";
+
+/** Past use-by and held stock remain visible. An expiry queue is not a list of
+ * usable stock; rejected, empty and completed stock is excluded. */
+function retainedStock(scope: { organisationId: string; restaurantLocationId: string }) {
+  const activeContainers = {
+    ...scope, disposition: { in: ["ACCEPTED", "QUARANTINED"] },
+    state: { notIn: ["CONSUMED", "DISCARDED"] }, remainingQuantity: { gt: 0 },
+  } satisfies Prisma.InventoryContainerWhereInput;
+  const retained: Prisma.InventoryBatchWhereInput = { OR: [
+    { trackingMode: "BULK", OR: [{ bulkAvailableQuantity: { gt: 0 } }, { bulkQuarantinedQuantity: { gt: 0 } }] },
+    { trackingMode: "PACKAGED", containers: { some: activeContainers } },
+  ] };
+  return { activeContainers, retained };
+}
+
+/** The dashboard's reminders, counted exactly as the filters on Expiry Management count them. */
+export async function expiryAttention(context: InventoryContext): Promise<Attention> {
+  return getDb().$transaction(async (tx) => {
+    const fresh = await locationContext(context.userId, context.locationId, tx);
+    if (fresh.organisationId !== context.organisationId) throw new InventoryError(409, "The restaurant context changed. Select your restaurant again.");
+    const scope = { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId };
+    const dates = expiryDates(new Date().toISOString(), fresh.timeZone), { retained } = retainedStock(scope);
+    const [pastUseBy, pastBestBefore, undated] = await Promise.all((["expired", "review", "unknown"] as const)
+      .map((view) => tx.inventoryBatch.count({ where: { ...scope, AND: [retained, expiryViewWhere(view, dates)] } })));
+    return { pastUseBy, pastBestBefore, undated };
+  }, { isolationLevel: "RepeatableRead" });
+}
 
 export async function listExpiries(context: InventoryContext, search: ExpirySearch): Promise<ExpiryListing> {
   const listing = await getDb().$transaction(async (tx) => {
@@ -14,16 +42,7 @@ export async function listExpiries(context: InventoryContext, search: ExpirySear
     const asOf = new Date().toISOString();
     const dates = expiryDates(asOf, fresh.timeZone);
     const scope = { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId };
-    const activeContainers = {
-      ...scope, disposition: { in: ["ACCEPTED", "QUARANTINED"] },
-      state: { notIn: ["CONSUMED", "DISCARDED"] }, remainingQuantity: { gt: 0 },
-    } satisfies Prisma.InventoryContainerWhereInput;
-    // Past use-by and held stock remain visible. An expiry queue is not a list
-    // of usable stock; rejected, empty and completed stock is excluded.
-    const retained: Prisma.InventoryBatchWhereInput = { OR: [
-      { trackingMode: "BULK", OR: [{ bulkAvailableQuantity: { gt: 0 } }, { bulkQuarantinedQuantity: { gt: 0 } }] },
-      { trackingMode: "PACKAGED", containers: { some: activeContainers } },
-    ] };
+    const { activeContainers, retained } = retainedStock(scope);
     const query: Prisma.InventoryBatchWhereInput = search.q ? { OR: [
       { product: { name: { contains: search.q, mode: "insensitive" } } },
       { product: { brand: { contains: search.q, mode: "insensitive" } } },
