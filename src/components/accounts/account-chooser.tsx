@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { ArrowUpRight, HandHeart, Store } from "lucide-react";
+import { ChevronRight, HandHeart, Store } from "lucide-react";
 import type { AccountChoice } from "@/lib/accounts/input";
 
 export const choiceCopy: Record<AccountChoice, { title: string; detail: string }> = {
-  organisation: { title: "Restaurant or food business", detail: "Track stock and expiry dates, and offer surplus food." },
-  recipient: { title: "Individual or charity", detail: "Find surplus food from local restaurants and collect it." },
+  organisation: { title: "Restaurant or food business", detail: "Track stock and expiry dates, and share surplus food." },
+  recipient: { title: "Individual or charity", detail: "Find and collect surplus food from local restaurants." },
 };
 
 /** The first step of sign-up and of finishing set-up: two plain choices. */
@@ -13,9 +13,9 @@ export function AccountChooser({ hrefFor }: { hrefFor: (choice: AccountChoice) =
     {(["organisation", "recipient"] as const).map((choice) => {
       const Icon = choice === "organisation" ? Store : HandHeart;
       return <li key={choice}><Link href={hrefFor(choice)} className="account-choice">
-        <Icon size={22} strokeWidth={1.6} aria-hidden="true" />
-        <span><strong>{choiceCopy[choice].title}</strong><small>{choiceCopy[choice].detail}</small></span>
-        <ArrowUpRight size={18} aria-hidden="true" />
+        <span className="account-choice-icon"><Icon size={20} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span className="account-choice-text"><strong>{choiceCopy[choice].title}</strong><small>{choiceCopy[choice].detail}</small></span>
+        <ChevronRight className="account-choice-next" size={18} aria-hidden="true" />
       </Link></li>;
     })}
   </ul>;

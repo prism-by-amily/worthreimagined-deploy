@@ -39,7 +39,8 @@ export default async function AuthPage({ params, searchParams }: { params: Promi
       <main id="main" className="minimal-auth-main">
         <section className={`minimal-auth-panel${mode === "sign-in" || mode === "sign-up" ? " auth-card" : ""}`} aria-labelledby="auth-title">
           {mode === "sign-in" && <AccountTabs current={shown!} hrefFor={hrefFor} />}
-          <h1 id="auth-title">{choosing ? "Who are you signing up as?" : titles[mode]}</h1>
+          <h1 id="auth-title">{titles[mode]}</h1>
+          {choosing && <p className="auth-lede">Who are you signing up as?</p>}
           {mode === "sign-up" && shown && <p className="auth-lede">{choiceCopy[shown].title}. <a href={`/auth/sign-up${returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""}`}>Change</a></p>}
           {mode === "sign-in" && <p className="auth-lede">{shown === "recipient" ? "See food that local restaurants are offering." : "Manage your restaurant’s stock and surplus."}</p>}
           {googleError && <p role="alert" className="auth-feedback auth-error">Google sign-in didn’t finish. Try again or use your email.</p>}
