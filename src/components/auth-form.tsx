@@ -8,15 +8,23 @@ import { isAuthApiError } from "@neon/auth/next";
 import { ArrowUpRight, Eye, EyeOff } from "lucide-react";
 import { PrismLoader } from "@/components/prism-loader";
 import { containerReturnTo } from "@/lib/inventory/container-labels";
+import { GoogleButton } from "@/components/accounts/google-button";
+import type { AccountChoice } from "@/lib/accounts/input";
 
 export type AuthMode = "sign-in" | "sign-up" | "forgot-password" | "reset-password";
 const subscribeToHydration = () => () => {};
 const hydratedSnapshot = () => true;
 const serverSnapshot = () => false;
-export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string | null }) {
+export function AuthForm({ mode, returnTo, choice = null }: { mode: AuthMode; returnTo?: string | null; choice?: AccountChoice | null }) {
   const router = useRouter();
   const destination = containerReturnTo(returnTo);
-  const authHref = (path: string) => `/auth/${path}${destination ? `?next=${encodeURIComponent(destination)}` : ""}`;
+  // Keep the QR return path and the chosen account type through every auth step.
+  const authHref = (path: string) => {
+    const params = new URLSearchParams();
+    if (destination) params.set("next", destination);
+    if (choice) params.set("as", choice);
+    return `/auth/${path}${params.size ? `?${params}` : ""}`;
+  };
   const [pending, setPending] = useState(false);
   const [navigating, startNavigation] = useTransition();
   const hydrated = useSyncExternalStore(subscribeToHydration, hydratedSnapshot, serverSnapshot);
@@ -65,7 +73,8 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
         if (session.data?.user && session.data.user.emailVerified !== true) { openVerification(email); return; }
         if (!session.data?.user) { setError("Please sign in to continue."); return; }
         startNavigation(() => {
-          router.replace(destination ?? "/dashboard");
+          // Where a signed-in account belongs is decided on the server by its saved type.
+          router.replace(destination ?? "/start");
           router.refresh();
         });
       }
@@ -79,6 +88,7 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
 
   return (
     <form method="post" onSubmit={submit} className="auth-form" aria-busy={busy}>
+      {(mode === "sign-in" || mode === "sign-up") && <><GoogleButton choice={choice} destination={destination} disabled={busy} /><p className="auth-divider"><span>or with email</span></p></>}
       <fieldset disabled={busy} className="auth-fields">
         {mode === "sign-up" && <label className="auth-label">Your name<input className="auth-input" name="name" placeholder="Alex Morgan" autoComplete="name" required minLength={2} maxLength={100} /></label>}
         <label className="auth-label">Email address<input className="auth-input" name="email" type="email" placeholder="you@example.com" autoComplete="email" required maxLength={254} /></label>
@@ -92,7 +102,7 @@ export function AuthForm({ mode, returnTo }: { mode: AuthMode; returnTo?: string
       {message && <p role="status" className="auth-feedback">{message}</p>}
       <button className="auth-submit" disabled={busy} type="submit">{busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : mode === "sign-up" ? "Create account" : mode === "forgot-password" ? "Send reset code" : "Update password"}{busy ? <PrismLoader /> : <ArrowUpRight size={18} aria-hidden="true" />}</button>
       <p className="auth-switch">
-        {mode === "sign-in" ? <>New here? <Link href={authHref("sign-up")}>Create an account</Link></> : mode === "sign-up" ? <>Already a member? <Link href={authHref("sign-in")}>Sign in</Link></> : <Link href={authHref("sign-in")}>Back to sign in</Link>}
+        {mode === "sign-in" ? <>New here? <Link href={authHref("sign-up")}>Create an account</Link></> : mode === "sign-up" ? <>Already have an account? <Link href={authHref("sign-in")}>Sign in</Link></> : <Link href={authHref("sign-in")}>Back to sign in</Link>}
       </p>
       {mode === "sign-in" && <p className="auth-switch"><Link href={authHref("verify-email")}>Verify your email</Link></p>}
       {mode === "forgot-password" && <p className="auth-switch"><Link href={authHref("reset-password")}>I have a reset code</Link></p>}

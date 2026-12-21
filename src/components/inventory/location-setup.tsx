@@ -7,6 +7,7 @@ import { CreateOrganisation } from "@/components/dashboard-controls";
 import type { InventoryBootstrap, StorageOption, StorageType } from "@/lib/inventory/types";
 import { inventoryRequest, messageFor } from "./client-api";
 import styles from "./stock-form.module.css";
+import { AddressFields, addressFrom } from "@/components/accounts/address-fields";
 
 export function LocationSetup({ bootstrap, onCreated }: { bootstrap: InventoryBootstrap; onCreated?: () => void }) {
   const router = useRouter();
@@ -16,10 +17,11 @@ export function LocationSetup({ bootstrap, onCreated }: { bootstrap: InventoryBo
   const manageable = bootstrap.organisations.filter((o) => o.role === "OWNER" || o.role === "ADMIN");
   const [organisationId, setOrganisationId] = useState(manageable[0]?.id ?? "");
 
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError("");
+    const address = addressFrom(new FormData(event.currentTarget));
     try {
-      const result = await inventoryRequest<{ location: { id: string } }>("/api/restaurant-locations", { method: "POST", body: JSON.stringify({ organisationId: organisationId || manageable[0]?.id, name, country: "GB", timeZone: "Europe/London", currency: "GBP" }) });
+      const result = await inventoryRequest<{ location: { id: string } }>("/api/restaurant-locations", { method: "POST", body: JSON.stringify({ organisationId: organisationId || manageable[0]?.id, name, country: "GB", timeZone: "Europe/London", currency: "GBP", ...address }) });
       await inventoryRequest("/api/active-location", { method: "PUT", body: JSON.stringify({ locationId: result.location.id }) });
       router.refresh(); onCreated?.();
     } catch (cause) { setError(messageFor(cause)); }
@@ -34,6 +36,8 @@ export function LocationSetup({ bootstrap, onCreated }: { bootstrap: InventoryBo
     <form onSubmit={submit} aria-busy={busy}>
       <label className={styles.field}>Organisation<select required value={organisationId || manageable[0]?.id || ""} disabled={busy} onChange={(event) => setOrganisationId(event.target.value)}>{manageable.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
       <label className={styles.field}>Restaurant name<input required maxLength={100} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} autoComplete="off" /></label>
+      {/* Charities and individuals collect offered food from this address. */}
+      <fieldset disabled={busy} className={styles.addressFields}><AddressFields labelClass={styles.field} /></fieldset>
       <p className={styles.hint}>United Kingdom · Europe/London · GBP</p>
       {error && <p className={styles.error} role="alert">{error}</p>}
       <Button type="submit" disabled={busy}>{busy ? "Creating restaurant…" : "Create restaurant"}</Button>

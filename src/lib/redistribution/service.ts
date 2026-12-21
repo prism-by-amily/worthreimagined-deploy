@@ -17,9 +17,20 @@ type PlanRecord = Prisma.ExpiryActionPlanGetPayload<{ select: typeof stockSelect
 type Fact = { planId: string; eligible: string; allocated: string; available: string };
 type RowKey = Fact & { id: string; source: "plan" | "offer"; status: OfferStatus };
 
-// The same database facts drive the table, dropdown, and transactional save.
+/** One restaurant's plans and offers, or every restaurant's live offers open to these audiences. */
+export type FactScope = Pick<InventoryContext, "organisationId" | "locationId"> | { audiences: readonly string[] };
+
+// The same database facts drive the table, dropdown, transactional save and the
+// recipients' list, so an offer is live in exactly one sense everywhere.
 // Offer allocations never change physical inventory. Expired/cancelled/deleted offers release them.
-function facts(context: InventoryContext, at: Date) {
+export function facts(scope: FactScope, at: Date) {
+  const open = "audiences" in scope;
+  const plans = open
+    ? Prisma.sql`p.id IN (SELECT live.plan_id FROM redistribution_offers live WHERE live.status = 'AVAILABLE' AND live.deleted_at IS NULL AND live.collection_end > ${at} AND live.audience::text = ANY(${[...scope.audiences]}::text[]))`
+    : Prisma.sql`p.organisation_id = ${scope.organisationId}::uuid AND p.restaurant_location_id = ${scope.locationId}::uuid`;
+  const offers = open
+    ? Prisma.sql`o.audience::text = ANY(${[...scope.audiences]}::text[])`
+    : Prisma.sql`o.organisation_id = ${scope.organisationId}::uuid AND o.restaurant_location_id = ${scope.locationId}::uuid`;
   return Prisma.sql`WITH facts AS (
     SELECT p.id AS "planId", p.batch_id, p.kind, p.status AS plan_status, p.due_at,
       p.quantity AS planned_quantity, p.updated_at,
@@ -42,7 +53,7 @@ function facts(context: InventoryContext, at: Date) {
       WHERE o.batch_id = b.id AND o.organisation_id = b.organisation_id AND o.restaurant_location_id = b.restaurant_location_id
         AND o.status = 'AVAILABLE' AND o.deleted_at IS NULL AND o.collection_end > ${at}
     ) a
-    WHERE p.organisation_id = ${context.organisationId}::uuid AND p.restaurant_location_id = ${context.locationId}::uuid
+    WHERE ${plans}
   ), rows AS (
     SELECT f."planId" AS id, 'plan' AS source, 'PLANNED' AS status, NULL::text AS mode, f.search_text, f.updated_at AS sort_at,
       f."planId", f.eligible, f.allocated, f.available
@@ -60,7 +71,7 @@ function facts(context: InventoryContext, at: Date) {
       THEN 'NEEDS_REVIEW' ELSE 'AVAILABLE' END,
       o.mode::text, f.search_text, o.created_at, f."planId", f.eligible, f.allocated, f.available
     FROM redistribution_offers o JOIN facts f ON f."planId" = o.plan_id
-    WHERE o.organisation_id = ${context.organisationId}::uuid AND o.restaurant_location_id = ${context.locationId}::uuid
+    WHERE ${offers}
   )`;
 }
 function stockView(plan: PlanRecord, fact: Fact, at: string, timeZone: string): PlannedStock {
@@ -98,8 +109,9 @@ export async function listOffers(context: InventoryContext, search: OfferSearch)
     const plans = await tx.expiryActionPlan.findMany({ where: { id: { in: keys.map((row) => row.planId) }, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId }, select: stockSelect });
     const offers = await tx.redistributionOffer.findMany({ where: { id: { in: keys.filter((row) => row.source === "offer").map((row) => row.id) }, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId } });
     const planMap = new Map(plans.map((plan) => [plan.id, plan])); const offerMap = new Map(offers.map((offer) => [offer.id, offer]));
-    const location = await tx.restaurantLocation.findUniqueOrThrow({ where: { id: fresh.locationId }, select: { name: true } });
-    return { search: { ...search, page }, total, pages, counts, locationId: fresh.locationId, locationName: location.name, timeZone: fresh.timeZone, currency: fresh.currency, canManage: fresh.canManage, asOf: at.toISOString(), items: keys.map((key) => {
+    const location = await tx.restaurantLocation.findUniqueOrThrow({ where: { id: fresh.locationId }, select: { name: true, addressLine1: true, addressLine2: true, town: true, postcode: true, collectionPhone: true } });
+    const address = location.addressLine1 && location.town && location.postcode ? { addressLine1: location.addressLine1, addressLine2: location.addressLine2, town: location.town, postcode: location.postcode, collectionPhone: location.collectionPhone } : null;
+    return { search: { ...search, page }, total, pages, counts, locationId: fresh.locationId, locationName: location.name, address, timeZone: fresh.timeZone, currency: fresh.currency, canManage: fresh.canManage, asOf: at.toISOString(), items: keys.map((key) => {
       const plan = planMap.get(key.planId)!; const offer = key.source === "offer" ? offerMap.get(key.id) : undefined;
       return { id: key.id, source: key.source, status: key.status, stock: stockView(plan, key, at.toISOString(), fresh.timeZone), quantity: offer?.quantity.toFixed() ?? new Decimal(key.available).toFixed(), mode: offer?.mode ?? null, audience: offer?.audience ?? null, priceMinor: offer?.priceMinor ?? 0, currency: offer?.currency ?? fresh.currency, collectionStart: offer?.collectionStart.toISOString() ?? null, collectionEnd: offer?.collectionEnd.toISOString() ?? null, notes: offer?.notes ?? plan.notes };
     }) };

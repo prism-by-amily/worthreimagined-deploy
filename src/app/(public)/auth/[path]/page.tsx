@@ -2,6 +2,8 @@ import { VerifyEmailForm } from "@/components/verify-email-form";
 import { Brand } from "@/components/brand";
 import { notFound } from "next/navigation";
 import { AuthForm, type AuthMode } from "@/components/auth-form";
+import { AccountChooser, AccountTabs, choiceCopy } from "@/components/accounts/account-chooser";
+import { accountChoice, type AccountChoice } from "@/lib/accounts/input";
 import { containerReturnTo } from "@/lib/inventory/container-labels";
 
 const titles: Record<AuthMode | "verify-email", string> = {
@@ -16,6 +18,19 @@ export default async function AuthPage({ params, searchParams }: { params: Promi
   const { path } = await params;
   if (!Object.hasOwn(titles, path)) notFound();
   const mode = path as AuthMode | "verify-email";
+  const query = await searchParams;
+  const returnTo = containerReturnTo(query.next);
+  const choice = accountChoice(query.as);
+  const hrefFor = (next: AccountChoice) => {
+    const params = new URLSearchParams({ as: next });
+    if (returnTo) params.set("next", returnTo);
+    return `/auth/${path}?${params}`;
+  };
+  // Sign-up starts by choosing the kind of account; sign-in shows both options
+  // but the account's saved type, not the tab, decides where it lands.
+  const choosing = mode === "sign-up" && !choice;
+  const shown = mode === "sign-in" ? choice ?? "organisation" : choice;
+  const googleError = mode === "sign-in" && query.error === "google";
   return (
     <>
       <header className="minimal-page-nav">
@@ -23,8 +38,17 @@ export default async function AuthPage({ params, searchParams }: { params: Promi
       </header>
       <main id="main" className="minimal-auth-main">
         <section className={`minimal-auth-panel${mode === "sign-in" || mode === "sign-up" ? " auth-card" : ""}`} aria-labelledby="auth-title">
+          {mode === "sign-in" && <AccountTabs current={shown!} hrefFor={hrefFor} />}
           <h1 id="auth-title">{titles[mode]}</h1>
-          {mode === "verify-email" ? <VerifyEmailForm returnTo={containerReturnTo((await searchParams).next)} /> : <AuthForm key={mode} mode={mode} returnTo={containerReturnTo((await searchParams).next)} />}
+          {choosing && <p className="auth-lede">Who are you signing up as?</p>}
+          {mode === "sign-up" && shown && <p className="auth-lede">{choiceCopy[shown].title}. <a href={`/auth/sign-up${returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""}`}>Change</a></p>}
+          {mode === "sign-in" && <p className="auth-lede">{shown === "recipient" ? "See food that local restaurants are offering." : "Manage your restaurant’s stock and surplus."}</p>}
+          {googleError && <p role="alert" className="auth-feedback auth-error">Google sign-in didn’t finish. Try again or use your email.</p>}
+          {choosing
+            ? <><AccountChooser hrefFor={hrefFor} /><p className="auth-switch">Already have an account? <a href={`/auth/sign-in${returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""}`}>Sign in</a></p></>
+            : mode === "verify-email"
+              ? <VerifyEmailForm returnTo={returnTo} choice={choice} />
+              : <AuthForm key={`${mode}-${shown}`} mode={mode} returnTo={returnTo} choice={choice} />}
         </section>
       </main>
     </>

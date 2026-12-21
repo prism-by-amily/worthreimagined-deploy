@@ -610,3 +610,69 @@ Pull requests run `.github/workflows/ci.yml`: typecheck, lint, the three
 database-free test suites and `npm audit --omit=dev --audit-level=high`.
 Dependabot (`.github/dependabot.yml`) opens weekly npm and monthly Actions
 update PRs.
+
+## Organisation and individual/charity accounts
+
+There are now two kinds of account. **Organisations** (restaurants and food
+businesses) get the existing app: dashboard, stock, expiry and redistribution.
+**Individuals and charities** only see `/offers`, a list of food that
+restaurants are currently offering.
+
+**Sign-up and sign-in.** `/auth/sign-up` first asks who is signing up, then
+offers email and password or **Continue with Google**. `/auth/sign-in` has
+*Organisations* and *Individuals & charities* tabs, but they only change the
+wording: the account type always comes from the server. After email
+verification, `/start` sends each user to their home: `/dashboard`, `/offers`,
+or `/welcome` if set-up isn't finished.
+
+**Set-up (`/welcome`).** Organisations enter the organisation name, their first
+restaurant and its collection address (two address lines, town, a UK postcode
+and an optional phone). One serializable transaction creates the account
+profile, the organisation, the owner membership and the restaurant, and retries
+are harmless. Individuals just confirm. Charities give their name and,
+optionally, their registered charity number.
+
+**The account type is permanent.** A recipient can't create or join an
+organisation, and an organisation member can't become a recipient. The API
+enforces this (`src/lib/accounts/guard.ts`), and so do database triggers on
+`account_profiles` and `memberships`. Everyone who already had a membership was
+backfilled as an organisation. Users with neither a membership nor a profile
+see `/welcome`. The `(app)` layout admits organisation accounts only.
+
+**Available food (`/offers`).** Recipients see offers that are available and
+whose collection window hasn't ended, from restaurants with a collection
+address, for the audience *Everyone* plus their own group. The *Organisations*
+audience is renamed *Charities only*. Each card shows:
+
+- the delivery-time product name
+- the amount
+- the price per kg, litre or piece (free for donations)
+- the collection window in the restaurant's time zone
+- the address, with a Maps link, and the phone number
+- the use-by or best-before date, kept separate
+- allergens only when the restaurant has verified them; otherwise an explicit warning
+- storage and notes
+
+Internal codes, batch IDs and the organisation are never sent. Search covers
+the food, brand, restaurant name, town and postcode. Nothing can be reserved
+yet: the page says so, and claiming, payment and handover remain separate
+future flows.
+
+**Collection address.** A restaurant's offers stay hidden from recipients until
+it has a collection address. Redistribution shows a warning with **Add
+address**. Owners and admins can set the address there, when they create a
+restaurant, or with `PUT /api/restaurant-locations/[id]/address`. An address is
+either complete or absent; a database check enforces this.
+
+**Google sign-in** uses Neon Auth's shared development keys, so Google's consent
+screen shows Neon until we configure our own OAuth client. Our redirect URI is
+`{NEON_AUTH_BASE_URL}/callback/google`.
+
+**Migration.** `20261221120000_account_types` adds `account_profiles`, the
+triggers, the backfill and the restaurant address columns, and renames the
+audience value `ORGANISATIONS` to `CHARITIES`. Apply it to production **before**
+deploying this code, because the app layout reads `account_profiles`. It was
+tested on the synthetic branch with `node scripts/account-types-dev.mjs migrate`,
+`… test` (the integration checks) and `… dev` (preview on localhost:3230). Unit
+tests are in `tests/accounts/accounts.test.ts`, which is part of
+`npm run test:inventory`.

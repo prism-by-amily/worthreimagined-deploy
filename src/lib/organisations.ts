@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth/server";
 import { getDb } from "@/lib/db";
 import { InventoryError } from "@/lib/inventory/errors";
 import { Prisma } from "@/generated/prisma/client";
+import { claimOrganisationAccount } from "@/lib/accounts/guard";
 
 export const currentUser = cache(async () => {
   // Verification and revocation must use current provider state, not a cached
@@ -54,6 +55,7 @@ export async function createOrganisation(name: string) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await getDb().$transaction(async (tx) => {
+        await claimOrganisationAccount(user.id, tx);
         const existing = await tx.organisation.findFirst({
           where: { name: { equals: trimmed, mode: "insensitive" }, memberships: { some: { userId: user.id, role: "OWNER" } } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],

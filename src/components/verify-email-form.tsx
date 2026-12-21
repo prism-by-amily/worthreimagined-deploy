@@ -8,11 +8,15 @@ import { verificationContext } from "@/lib/auth/verification-context";
 import { authClient, getFreshSession } from "@/lib/auth/client";
 import { containerReturnTo } from "@/lib/inventory/container-labels";
 import { PrismLoader } from "@/components/prism-loader";
+import type { AccountChoice } from "@/lib/accounts/input";
 
-export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
+export function VerifyEmailForm({ returnTo, choice = null }: { returnTo?: string | null; choice?: AccountChoice | null }) {
   const router = useRouter();
-  const destination = containerReturnTo(returnTo);
-  const signIn = `/auth/sign-in${destination ? `?next=${encodeURIComponent(destination)}` : ""}`;
+  // A QR return path wins; otherwise new accounts carry on to finish set-up as the type they chose.
+  const returnPath = containerReturnTo(returnTo);
+  const destination = returnPath ?? (choice ? `/welcome?as=${choice}` : null);
+  const signInParams = new URLSearchParams([...(returnPath ? [["next", returnPath]] : []), ...(choice ? [["as", choice]] : [])]);
+  const signIn = `/auth/sign-in${signInParams.size ? `?${signInParams}` : ""}`;
   const [email, setEmail] = useState("");
   const [emailLocked, setEmailLocked] = useState(false);
   const [otp, setOtp] = useState("");
@@ -31,7 +35,7 @@ export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
       const target = verificationContext(savedEmail, data?.user);
       if (target.verified) {
         try { sessionStorage.removeItem("worth_verification_email"); } catch { /* Storage is optional. */ }
-        router.replace(destination ?? "/dashboard"); router.refresh();
+        router.replace(destination ?? "/start"); router.refresh();
       } else {
         setEmail(target.email); setEmailLocked(target.readOnly);
       }
@@ -65,7 +69,7 @@ export function VerifyEmailForm({ returnTo }: { returnTo?: string | null }) {
         const session = await getFreshSession();
         if (session.error) { setMessage("Email verified. Sign in to continue."); return; }
         if (verificationContext(email, session.data?.user).verified) {
-          router.replace(destination ?? "/dashboard"); router.refresh();
+          router.replace(destination ?? "/start"); router.refresh();
         } else {
           router.replace(signIn); router.refresh();
         }

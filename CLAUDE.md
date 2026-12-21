@@ -43,10 +43,11 @@ node --experimental-transform-types --import ./tests/inventory/register.mjs --te
 | `inventory-dev.mjs` (`dev:inventory`, `test:inventory:integration`) | 3200 | 2026-12-11 18:00 |
 | `expiry-actions-dev.mjs`, `redistribution-dev.mjs` | 3210 | 2026-12-18 18:00 |
 | `stock-engine-dev.mjs` (`test:stock:integration`) | 3220 | 2026-12-23 18:00 |
+| `account-types-dev.mjs` (same branch as stock-engine) | 3230 | 2026-12-23 18:00 |
 
   Once expired, provision a new branch and update the host, branch ID and date in the script. Don't just remove the guard.
 - Runtime uses the pooled `DATABASE_URL`; Prisma migrations use `DATABASE_URL_UNPOOLED`. Migrations are a separate release step, never part of build or startup.
-- Some rules exist only in migration SQL, not in `schema.prisma`: check constraints, append-only triggers (`stock_movements`, `expiry_action_events`, `stock_reconciliation_events`), guards on submitted/approved counts, and receipt reconciliation. Read the SQL before changing those tables.
+- Some rules exist only in migration SQL, not in `schema.prisma`: check constraints, append-only triggers (`stock_movements`, `expiry_action_events`, `stock_reconciliation_events`), guards on submitted/approved counts, receipt reconciliation, and the account-type guards on `account_profiles` and `memberships`. Read the SQL before changing those tables.
 - The Prisma client is generated into `src/generated/prisma` (gitignored). Use `@/generated/prisma/client` on the server, and `@/generated/prisma/browser` in code shared with the client.
 
 ## Layout
@@ -54,10 +55,12 @@ node --experimental-transform-types --import ./tests/inventory/register.mjs --te
 ```text
 src/proxy.ts          Neon Auth middleware (Next's renamed middleware.ts)
 src/app/(public)      Landing and /auth/*
-src/app/(app)         Signed-in pages inside the app shell
+src/app/(app)         Organisation pages inside the app shell
+src/app/(recipient)   Individual/charity pages (/offers)
+src/app/start         Sends a signed-in user to their home; /welcome finishes set-up
 src/app/(scan)        Container page opened from printed QR labels
 src/app/api           Thin JSON route handlers
-src/lib/<domain>      Business logic: inventory, stock, expiry, redistribution, dashboard, auth
+src/lib/<domain>      Business logic: inventory, stock, expiry, redistribution, dashboard, auth, accounts
 src/components/<domain>  UI, styled with CSS modules and tokens from globals.css
 src/pwa               Service worker source; public/sw.js is generated
 workers/              README only, no worker exists yet
@@ -91,6 +94,7 @@ New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigat
 - Get the user from `verifiedUser()` or `requireInventoryUser()`. `currentUser()` does not check email verification.
 - Session checks bypass the cookie cache on purpose. On the client, use `getFreshSession()` after auth changes.
 - Never trust a user, organisation, role or calculated total sent by the client. The `worth_location` cookie is only a candidate, revalidated by `locationContext`.
+- Accounts are either organisations or recipients (individuals and charities), and the type never changes. Only organisation accounts may enter `(app)` or hold memberships; recipients see only public offer data (`src/lib/redistribution/public.ts`), never internal IDs or codes.
 - Owners and admins manage every location in their organisation. Members need a `LocationMembership`, plus `canRegisterStock` to write.
 - Scope every query by `organisationId` **and** `restaurantLocationId` (catalogue tables by organisation only). Inaccessible records return 404, not 403.
 

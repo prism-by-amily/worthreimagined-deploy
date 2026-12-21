@@ -17,6 +17,7 @@ import { audienceLabels, collectionWindow, liveTotal, OFFER_PAGE_SIZE, offerGrou
 import { CreateOfferForm } from "./create-offer-form";
 import { OfferDetails, offerTerms } from "./offer-details";
 import { RedistributionFrame } from "./redistribution-frame";
+import { CollectionAddress } from "./collection-address";
 import styles from "./redistribution.module.css";
 
 const groups: Record<OfferStatus, { title: string; hint?: string }> = {
@@ -110,6 +111,7 @@ export function RedistributionWorkspace({ listing }: { listing: OfferListing }) 
   return <RedistributionFrame action={canManage && <Button type="button" className={styles.create} aria-haspopup="dialog" onClick={() => void openCreate()}><Plus size={18} aria-hidden="true" />Create offer</Button>}>
     <div className={`${outlook.tiles} ${styles.tiles}`} role="group" aria-label="Filter by status">{(["all", ...offerGroups] as const).map(status => { const count = status === "all" ? liveTotal(counts) : counts[status];
       return <button key={status} type="button" data-view={status} data-empty={count === 0} aria-pressed={search.status === status} onClick={() => go({ status })}><strong>{count}</strong><span>{status === "all" ? "All food" : offerStatuses[status]}</span></button>; })}</div>
+    <CollectionAddress locationId={listing.locationId} address={listing.address} canManage={canManage} />
 
     <div role="status">{notice && <div className={styles.notice}><CircleCheck size={17} aria-hidden="true" /><p>{notice.text}</p>
       {notice.deleted && <button type="button" disabled={pending} onClick={() => void change("restore", notice.deleted!)}><Undo2 size={15} aria-hidden="true" />{pending ? "Restoring…" : "Undo"}</button>}
