@@ -85,7 +85,8 @@ stock, whole-container increments and plan/printed deadlines. Active offers shar
 the plan's allocation using decimal arithmetic in serializable transactions.
 Retry keys prevent duplicate offers. Cancelled or expired offers release their
 allocation. Offers needing a cancelled/changed plan or more stock are shown as
-Needs review. The page refreshes at visible deadlines, local midnight and on
+Needs review, and so are offers whose allergens are no longer confirmed
+(see "Allergen checks"). The page refreshes at visible deadlines, local midnight and on
 returning to a stale tab. Search, status/type filters and pagination run in the
 database. Creation/cancellation does not alter stock quantities or close the
 action plan; recipient claiming, payment and physical handover are separate flows.
@@ -720,7 +721,8 @@ audience is renamed *Charities only*. Each card shows:
 - the collection window in the restaurant's time zone
 - the address, with a Maps link, and the phone number
 - the use-by or best-before date, kept separate
-- allergens only when the restaurant has verified them; otherwise an explicit warning
+- the allergens on that batch's label; food without a confirmed label is never listed
+  (see "Allergen checks")
 - storage and notes
 
 Internal codes, batch IDs and the organisation are never sent. Search covers
@@ -860,6 +862,7 @@ dismissed.
 | --- | --- |
 | Past use-by date | Ingredients to count |
 | Use-by date today or tomorrow | |
+| Allergens to check on food planned for redistribution | |
 | Stock checks waiting for approval | |
 | Overdue expiry plans | |
 | Ingredients to count | |
@@ -878,3 +881,58 @@ dismissed.
   There is no migration, email or push.
 - Tests: `tests/dashboard/notifications.test.ts` in `npm run test:inventory`,
   and who sees what in `npm run test:team:integration`.
+
+## Allergen checks
+
+A manager records what a product's label says and which batches in stock carry
+that label. Food can't be offered until both are done.
+
+**Pages.** `/allergens` lists every product, with labels to check first.
+`/inventory/products/[id]/allergens` holds one product's check, its batches, a
+hold button and past checks. Both are for managers; staff see warnings only.
+
+**What a check records**
+- The 14 allergens UK law names, each marked "contains" or "may contain", never
+  both.
+- The cereal or nut by name, when the label has gluten or tree nuts.
+- What the manager looked at, and that they read the whole label. A label with
+  none of the 14 has to be confirmed too, so blank never means "none".
+
+**When a batch counts as checked**
+
+| Product's latest check | Batch | Result |
+| --- | --- | --- |
+| None | any | Not checked: can't be offered |
+| Verified | matched to it, or to an earlier label | Confirmed, with that label's allergens |
+| Verified | not matched | Its label needs checking: can't be offered |
+| On hold | any | On hold: can't be offered |
+
+- Saving different allergens, or a hold, un-confirms every batch at every
+  restaurant. Saving the same allergens again leaves matched batches alone.
+- Older stock can be matched to an earlier label, so it keeps its own allergens
+  after a recipe changes.
+- The delivery form shows the recorded allergens and asks whether this batch's
+  label says the same. Leaving it blank is fine: the batch waits for a manager.
+  CSV imports never confirm a label.
+
+**What it changes elsewhere**
+- **Redistribution:** creating or restoring an offer needs a confirmed batch.
+  Live offers that lose it move to Needs review and are hidden from recipients.
+- **Kitchen:** Inventory, Expiry Management, Surplus Intelligence and the scanned
+  container page show a warning. The food isn't blocked from use; quarantine it
+  if it shouldn't be used.
+- **Bell:** managers are told when a missing check holds up food planned for
+  redistribution.
+
+**Data.** `20261223120000_allergen_checks` adds `product_allergen_checks` and
+`batch_allergen_checks`. Both are append-only, and triggers refuse a match to an
+out-of-date check. The migration also sets products marked `VERIFIED` to
+`UNVERIFIED`, because that flag covered free text and no batches; the text stays
+as a note on the first check. After it runs, **every existing offer is hidden
+until its label is checked**. Apply the migration before deploying this code.
+
+**Tests**
+- **Unit:** `tests/inventory/allergens.test.ts`, in `npm run test:inventory`.
+- **Integration:** `npm run test:allergens:integration` runs
+  `scripts/test-allergens.ts` on the synthetic branch (expires 2026-12-23
+  18:00 UTC).

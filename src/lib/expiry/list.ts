@@ -5,6 +5,7 @@ import { locationContext, type InventoryContext } from "@/lib/inventory/context"
 import { InventoryError } from "@/lib/inventory/errors";
 import type { DateReminders } from "@/lib/notifications/notifications";
 import { batchActionPlans } from "./plan-summaries";
+import { batchAllergens, unknownAllergens } from "@/lib/allergens/batches";
 import { Decimal } from "@/lib/inventory/quantities";
 import { EXPIRY_PAGE_SIZE, expiryDates, expiryViews, expiryViewWhere, type ExpiryCounts, type ExpiryListing, type ExpirySearch } from "./presentation";
 
@@ -67,7 +68,7 @@ export async function listExpiries(context: InventoryContext, search: ExpirySear
       where: where(search.view), take: EXPIRY_PAGE_SIZE, skip: (page - 1) * EXPIRY_PAGE_SIZE,
       orderBy: [{ printedExpiryDate: { sort: "asc", nulls: "first" } }, { id: "asc" }],
       select: {
-        id: true, internalCode: true, manufacturerBatchNumber: true, trackingMode: true, unit: true, quantityQuality: true,
+        id: true, productId: true, internalCode: true, manufacturerBatchNumber: true, trackingMode: true, unit: true, quantityQuality: true,
         dateType: true, printedExpiryDate: true, printedDeadlineAt: true, missingDateReason: true,
         bulkAvailableQuantity: true, bulkQuarantinedQuantity: true,
         product: { select: { name: true, brand: true } }, receipt: { select: { supplier: { select: { name: true } } } },
@@ -85,6 +86,7 @@ export async function listExpiries(context: InventoryContext, search: ExpirySear
     const storageIds = [...new Set(groups.flatMap((group) => group.storageLocationId ? [group.storageLocationId] : []))];
     const locations = storageIds.length ? await tx.storageLocation.findMany({ where: { ...scope, id: { in: storageIds } }, select: { id: true, name: true } }) : [];
     const storageNames = new Map(locations.map((storage) => [storage.id, storage.name]));
+    const allergens = await batchAllergens(tx, scope, batches.map((batch) => batch.id));
     const items = batches.map((batch) => {
       const holdings = groups.filter((group) => group.batchId === batch.id);
       const held = batch.trackingMode === "BULK" ? batch.bulkQuarantinedQuantity : holdings.filter((group) => group.disposition === "QUARANTINED").reduce((sum, group) => sum.plus(group._sum.remainingQuantity ?? 0), new Decimal(0));
@@ -94,7 +96,7 @@ export async function listExpiries(context: InventoryContext, search: ExpirySear
         ...(batch.bulkQuarantinedQuantity.gt(0) ? [batch.quarantineStorage?.name ?? "Not assigned"] : []),
       ] : holdings.map((group) => group.storageLocationId ? storageNames.get(group.storageLocationId) ?? "Not assigned" : "Not assigned");
       return {
-        id: batch.id, code: batch.internalCode, manufacturerBatchNumber: batch.manufacturerBatchNumber,
+        id: batch.id, productId: batch.productId, allergens: allergens.get(batch.id) ?? unknownAllergens, code: batch.internalCode, manufacturerBatchNumber: batch.manufacturerBatchNumber,
         name: batch.product.name, brand: batch.product.brand, supplier: batch.receipt.supplier.name,
         dateType: batch.dateType, printedExpiryDate: batch.printedExpiryDate?.toISOString() ?? null, missingDateReason: batch.missingDateReason,
         remaining: remaining.toFixed(), held: held.toFixed(), unit: batch.unit, estimated: batch.quantityQuality === "ESTIMATED",

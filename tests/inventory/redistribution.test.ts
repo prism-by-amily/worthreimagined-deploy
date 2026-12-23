@@ -5,7 +5,7 @@ import { missingInventorySchema } from "@/lib/inventory/errors";
 
 const now = "2026-12-11T12:00:00Z";
 const id = "11111111-1111-4111-8111-111111111111";
-const stock: PlannedStock = { plan: { id, kind: "REDISTRIBUTE", status: "PLANNED", revision: 1, quantity: "8000", dueAt: "2026-12-11T18:00:00Z", updatedAt: now, notes: "Arrange collection" }, batchId: id, batchCode: "B-1", batchLabel: "LOT1", name: "Juice", brand: null, unit: "ML", quantityPerContainer: "1000", available: "6000", eligible: "8000", allocated: "2000", dateType: "BEST_BEFORE", printedDate: "2026-12-12", printedDeadlineAt: "2026-12-13T00:00:00Z", allergens: "Unknown", storage: "Cool", blocked: null };
+const stock: PlannedStock = { plan: { id, kind: "REDISTRIBUTE", status: "PLANNED", revision: 1, quantity: "8000", dueAt: "2026-12-11T18:00:00Z", updatedAt: now, notes: "Arrange collection" }, batchId: id, batchCode: "B-1", batchLabel: "LOT1", name: "Juice", brand: null, unit: "ML", quantityPerContainer: "1000", available: "6000", eligible: "8000", allocated: "2000", dateType: "BEST_BEFORE", printedDate: "2026-12-12", printedDeadlineAt: "2026-12-13T00:00:00Z", productId: id, allergens: { status: "CONFIRMED", label: { contains: [], mayContain: [], details: null }, holdReason: null }, storage: "Cool", blocked: null };
 const input: OfferInput = { expectedLocationId: id, planId: id, expectedRevision: 1, requestKey: id, quantity: "6000", mode: "DONATION", audience: "EVERYONE", priceMinor: 0, collectionStart: "2026-12-11T13:00:00Z", collectionEnd: "2026-12-11T17:00:00Z", notes: "Bring containers" };
 describe("real redistribution offers", () => {
   it("normalises exact amounts and rejects client authority, malformed pricing and input", () => {

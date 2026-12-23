@@ -5,13 +5,14 @@ import { InventoryError } from "./errors";
 import { openingRuleComplete } from "./opening-rules";
 import { batchQuantities, Decimal } from "./quantities";
 
-export type StockSafetyProduct = Pick<Product, "openingLifeHours" | "manufacturerOpeningInstructions" | "afterOpeningStorageType" | "openingRuleEvidence" | "openingRuleVerification" | "allergenVerification" | "storageType" | "temperatureCheckRequired" | "safetyVerifiedAt" | "safetyEvidence" | "minimumDeliveryTemperature" | "maximumDeliveryTemperature">;
+export type StockSafetyProduct = Pick<Product, "openingLifeHours" | "manufacturerOpeningInstructions" | "afterOpeningStorageType" | "openingRuleEvidence" | "openingRuleVerification" | "storageType" | "temperatureCheckRequired" | "safetyVerifiedAt" | "safetyEvidence" | "minimumDeliveryTemperature" | "maximumDeliveryTemperature">;
 
 export function stockVerification(product: StockSafetyProduct, input: BatchInput, deadline: Date | null, context: InventoryContext, now: Date) {
   const flags: string[] = [];
   if (!input.manufacturerBatchNumber) flags.push("MANUFACTURER_BATCH_UNAVAILABLE");
   if (!openingRuleComplete({ ...product, openingLifeHours: product.openingLifeHours?.toFixed() ?? null })) flags.push("OPENING_RULE_UNVERIFIED");
-  if (product.allergenVerification !== "VERIFIED") flags.push("ALLERGENS_UNVERIFIED");
+  // The product may be checked while this delivery's own label is not.
+  if (!input.allergenCheckId) flags.push("ALLERGENS_UNVERIFIED");
   if (!input.printedExpiryDate && input.dateType !== "NOT_APPLICABLE") flags.push("PRINTED_DATE_UNVERIFIED");
   const q = batchQuantities(input);
   if (input.packagingCondition !== "INTACT") flags.push("PACKAGING_REQUIRES_REVIEW");

@@ -6,6 +6,8 @@ import { recordedProduct } from "./listing";
 import { uuid } from "./validation";
 import { batchActionPlans } from "@/lib/expiry/plan-summaries";
 import { canUse, locationAccess } from "@/lib/accounts/permissions";
+import { productAllergensHref } from "@/lib/allergens/allergens";
+import { batchAllergens, unknownAllergens } from "@/lib/allergens/batches";
 
 // QR access is based on the container's actual location, never the selected
 // location cookie. Filter membership and assignment before returning any data.
@@ -25,7 +27,7 @@ export async function getContainer(id: string) {
       id: true, serial: true, state: true, disposition: true, remainingQuantity: true, unit: true,
       storage: { select: { name: true } },
       batch: { select: {
-        id: true, organisationId: true, restaurantLocationId: true, internalCode: true, manufacturerBatchNumber: true, productSnapshot: true,
+        id: true, productId: true, organisationId: true, restaurantLocationId: true, internalCode: true, manufacturerBatchNumber: true, productSnapshot: true,
         dateType: true, printedExpiryDate: true,
         receipt: { select: { location: { select: {
           name: true, timeZone: true,
@@ -41,8 +43,10 @@ export async function getContainer(id: string) {
   // Staff see what keeps food safe (dates, state, storage) but not amounts, so counts stay blind.
   const manager = canUse(access, "inventory");
   const action = manager ? (await batchActionPlans({ organisationId: container.batch.organisationId, locationId: container.batch.restaurantLocationId }, [container.batch.id])).plans.get(container.batch.id) ?? null : null;
+  // Everyone who can scan the label sees these: allergens keep people safe.
+  const allergens = (await batchAllergens(getDb(), { organisationId: container.batch.organisationId, restaurantLocationId: container.batch.restaurantLocationId }, [container.batch.id])).get(container.batch.id) ?? unknownAllergens;
   return {
-    action, timeZone: container.batch.receipt.location.timeZone,
+    action, allergens, checkAllergensAt: manager ? productAllergensHref(container.batch.productId) : null, timeZone: container.batch.receipt.location.timeZone,
     id: container.id, serial: container.serial, state: container.state, disposition: container.disposition,
     remainingQuantity: manager ? container.remainingQuantity.toString() : null, unit: container.unit, storage: container.storage?.name ?? null,
     batchId: container.batch.id, batchCode: container.batch.internalCode,

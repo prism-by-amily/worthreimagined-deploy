@@ -1,4 +1,5 @@
 import { Bone, Lines, Loading, skeletonStyles as bones, times } from "@/components/skeleton/skeleton";
+import allergens from "@/components/allergens/allergens.module.css";
 import expiry from "@/components/expiry/expiry.module.css";
 import redistribution from "@/components/redistribution/redistribution.module.css";
 import outlook from "./outlook.module.css";
@@ -7,11 +8,12 @@ import shared from "./stock.module.css";
 import today from "./count-today.module.css";
 import checks from "./stock-check.module.css";
 
-/** The three pages built on the stock outlook's tiles, search row and list. */
+/** The pages built on the stock outlook's tiles, search row and list. */
 const lists = {
   outlook: { tiles: 6, tilesClass: "", columnsClass: "", rowClass: "", labels: ["Ingredient", "In stock now", "Estimated to run out", "Expiry"], cells: [outlook.left, outlook.runOut, outlook.expiry] },
   expiry: { tiles: 8, tilesClass: expiry.tiles, columnsClass: expiry.columns, rowClass: expiry.row, labels: ["Product", "Printed date", "Recorded stock", "Plan"], cells: [expiry.when, expiry.stock, expiry.plan] },
   redistribution: { tiles: 7, tilesClass: redistribution.tiles, columnsClass: redistribution.columns, rowClass: redistribution.row, labels: ["Product", "Amount", "Offer", "Collection"], cells: [redistribution.amount, redistribution.terms, redistribution.when] },
+  allergens: { tiles: 4, tilesClass: allergens.tiles, columnsClass: allergens.columns, rowClass: allergens.row, labels: ["Product", "What the label says", "In stock here"], cells: [allergens.says, allergens.here] },
 };
 type ListKind = keyof typeof lists;
 

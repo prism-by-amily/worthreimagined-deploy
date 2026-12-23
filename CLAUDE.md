@@ -44,11 +44,11 @@ node --experimental-transform-types --import ./tests/inventory/register.mjs --te
 | `inventory-dev.mjs` (`dev:inventory`, `test:inventory:integration`) | 3200 | 2026-12-11 18:00 |
 | `expiry-actions-dev.mjs`, `redistribution-dev.mjs` | 3210 | 2026-12-18 18:00 |
 | `stock-engine-dev.mjs` (`test:stock:integration`) | 3220 | 2026-12-23 18:00 |
-| `account-types-dev.mjs` (`test:team:integration`; same branch as stock-engine) | 3230 | 2026-12-23 18:00 |
+| `account-types-dev.mjs` (`test:team:integration`, `test:allergens:integration`; same branch as stock-engine) | 3230 | 2026-12-23 18:00 |
 
   Once expired, provision a new branch and update the host, branch ID and date in the script. Don't just remove the guard.
 - Runtime uses the pooled `DATABASE_URL`; Prisma migrations use `DATABASE_URL_UNPOOLED`. Migrations are a separate release step, never part of build or startup.
-- Some rules exist only in migration SQL, not in `schema.prisma`: check constraints, append-only triggers (`stock_movements`, `expiry_action_events`, `stock_reconciliation_events`), guards on submitted/approved counts, receipt reconciliation, the account-type guards on `account_profiles` and `memberships`, the append-only `team_events` trigger, and the check that only organisation accounts get `password_change_required`. Read the SQL before changing those tables.
+- Some rules exist only in migration SQL, not in `schema.prisma`: check constraints, append-only triggers (`stock_movements`, `expiry_action_events`, `stock_reconciliation_events`), guards on submitted/approved counts, receipt reconciliation, the account-type guards on `account_profiles` and `memberships`, the append-only `team_events` trigger, the check that only organisation accounts get `password_change_required`, and the allergen check rules (known allergens only, named cereals and nuts, append-only history, no match to an out-of-date check). Read the SQL before changing those tables.
 - The Prisma client is generated into `src/generated/prisma` (gitignored). Use `@/generated/prisma/client` on the server, and `@/generated/prisma/browser` in code shared with the client.
 
 ## Branches
@@ -65,7 +65,7 @@ src/app/(recipient)   Individual/charity pages (/offers)
 src/app/start         Sends a signed-in user to their home; /welcome finishes set-up
 src/app/(scan)        Container page opened from printed QR labels
 src/app/api           Thin JSON route handlers
-src/lib/<domain>      Business logic: inventory, stock, expiry, redistribution, dashboard, auth, accounts
+src/lib/<domain>      Business logic: inventory, stock, expiry, allergens, redistribution, dashboard, auth, accounts
 src/components/<domain>  UI, styled with CSS modules and tokens from globals.css
 src/pwa               Service worker source; public/sw.js is generated
 workers/              README only, no worker exists yet
@@ -118,6 +118,8 @@ New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigat
 
 **Food safety and honesty**
 - Unknown costs, allergens, dates and opening rules stay explicitly unknown. Don't infer or default them.
+- A batch's allergens are known only when a manager's latest check of the product is `VERIFIED` **and** that batch was matched to it (`batchAllergens` or `allergensConfirmed` in `src/lib/allergens/batches.ts`). Nothing else decides this: not `products.allergens`, `allergen_verification`, or a delivery snapshot. Food without it can't be offered, and its live offers are hidden.
+- A changed label or a hold un-confirms every batch, at every restaurant. Never match batches or deliveries automatically: someone must have read that batch's label. "May contain" is never merged into "contains".
 - Use-by (safety) and best-before (quality) are different; keep them separate.
 - Quarantined and rejected stock is never usable.
 - Expiry plans and redistribution offers do not change stock. Only movements, receipts and approved counts do.
@@ -127,4 +129,4 @@ New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigat
 
 ## Not built yet
 
-Container opening workflow, invite links (managers create staff logins with a temporary password instead), dropping the unused `location_memberships.can_register_stock` column, offer claiming/payment/handover, email or push notifications (the bell only shows live jobs), background jobs, and the pages marked `available: false` in `app-navigation.ts`.
+Container opening workflow, invite links (managers create staff logins with a temporary password instead), dropping the unused `location_memberships.can_register_stock` column, suppliers page and supplier change reports, recipes, offer claiming/payment/handover, email or push notifications (the bell only shows live jobs), background jobs, and the pages marked `available: false` in `app-navigation.ts`.

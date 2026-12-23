@@ -1,3 +1,4 @@
+import type { BatchAllergens } from "@/lib/allergens/allergens";
 import { Temporal } from "@js-temporal/polyfill";
 import type { Prisma } from "@/generated/prisma/client";
 import type { BatchInput, Unit } from "@/lib/inventory/types";
@@ -110,7 +111,7 @@ export function printedDay(printedDate: string, asOf: string): string {
 }
 
 export type ExpiryItem = {
-  id: string; code: string; manufacturerBatchNumber: string | null;
+  id: string; productId: string; allergens: BatchAllergens; code: string; manufacturerBatchNumber: string | null;
   name: string; brand: string | null; supplier: string;
   dateType: BatchInput["dateType"]; printedExpiryDate: string | null; missingDateReason: string | null;
   remaining: string; held: string; unit: Unit; estimated: boolean;

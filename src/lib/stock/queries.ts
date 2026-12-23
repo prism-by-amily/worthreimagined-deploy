@@ -10,6 +10,7 @@ import type { Lot } from "./fefo";
 import { OUTLOOK_MAX_AGE_DAYS, OUTLOOK_WINDOW_DAYS, stockOutlook, type StockNow } from "./outlook";
 import { outlookFilters, outlookRow, outlookSorts, selectOutlook, type OutlookFilter, type OutlookSort } from "./outlook-list";
 import { SURPLUS_HISTORY_DAYS, surplusAdvice } from "./surplus";
+import { batchAllergens } from "@/lib/allergens/batches";
 import { BUSY_FACTORS, forecastable, surplusItem, type BatchFacts, type SurplusView } from "./surplus-list";
 import { INGREDIENT_PAGE_SIZE } from "./ingredient-selection";
 import { buildCountPlan, type CountArea } from "./count-plan";
@@ -344,6 +345,7 @@ export async function surplusList(c: InventoryContext): Promise<SurplusView> {
       }),
       tx.inventoryContainer.groupBy({ by: ["batchId"], where: { ...s, batch: { internalCode: { in: codes } }, state: "SEALED", disposition: "ACCEPTED", remainingQuantity: { gt: 0 } }, _sum: { remainingQuantity: true } }),
     ]) : [[], [], []];
+    const allergens = await batchAllergens(tx, s, batches.map(batch => batch.id));
     const histories = Map.groupBy(checks, check => `${check.productId}/${check.unit}`), records = new Map(batches.map(batch => [batch.internalCode, batch]));
     const unopened = new Map(sealed.map(row => [row.batchId, row._sum.remainingQuantity]));
     const facts = (code: string, at: string): BatchFacts | undefined => {
@@ -351,7 +353,7 @@ export async function surplusList(c: InventoryContext): Promise<SurplusView> {
       if (!batch) return undefined;
       const { expiryAction: plan, totalPurchaseCost: cost } = batch;
       return {
-        id: batch.id, plan: plan && { ...plan, quantity: plan.quantity.toFixed() },
+        id: batch.id, allergens: allergens.get(batch.id)?.status ?? "UNCHECKED", plan: plan && { ...plan, quantity: plan.quantity.toFixed() },
         unitCost: cost !== null && batch.currency === fresh.currency && batch.receivedQuantity.gt(0) ? cost.div(batch.receivedQuantity).toFixed() : null,
         // Plans accept only unopened stock. Opened stock has its own, earlier deadline.
         eligible: batch.printedDeadlineAt?.getTime() !== Date.parse(at) ? "0" : batch.trackingMode === "BULK" ? batch.bulkAvailableQuantity.toFixed() : unopened.get(batch.id)?.toFixed() ?? "0",

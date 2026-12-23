@@ -4,7 +4,7 @@ import styles from "./skeleton.module.css";
 export { styles as skeletonStyles };
 export const times = (count: number) => Array.from({ length: count }, (_, index) => index);
 
-export function Bone({ w = "100%", h = 12, r = 6 }: { w?: number | string; h?: number; r?: number | string }) {
+export function Bone({ w = "100%", h = 12, r = 6 }: { w?: number | string; h?: number | string; r?: number | string }) {
   return <span className={styles.bone} style={{ width: w, height: h, borderRadius: r }} />;
 }
 
@@ -23,5 +23,5 @@ export function Loading({ label, className, children }: { label: string; classNa
 
 /** For titles that depend on the record being opened. */
 export function HeadingBones() {
-  return <div className="app-page-heading" aria-hidden="true"><Bone w="min(320px, 70%)" h={40} r={10} /><div style={{ marginTop: 18 }}><Bone w="min(460px, 90%)" h={14} /></div></div>;
+  return <div className="app-page-heading" aria-hidden="true"><h1><Bone w="min(320px, 70%)" h="1.2em" r={10} /></h1><p><Bone w="min(460px, 90%)" h="1.6em" r={8} /></p></div>;
 }

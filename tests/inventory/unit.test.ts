@@ -60,7 +60,7 @@ describe("container labels", () => {
 function bottleBatch(changes: Partial<BatchInput> = {}): BatchInput {
   return {
     product: { id: productId }, trackingMode: "PACKAGED", unit: "L",
-    manufacturerBatchNumber: "OJ-LABEL-123", missingBatchReason: null,
+    manufacturerBatchNumber: "OJ-LABEL-123", missingBatchReason: null, allergenCheckId: null,
     quantityQuality: "VERIFIED", quantityPerContainer: "1",
     receivedContainerCount: 10, acceptedContainerCount: 10,
     rejectedContainerCount: 0, quarantinedContainerCount: 0,
@@ -231,12 +231,10 @@ describe("catalogue safety information", () => {
     assert.equal(parsed.openingLifeHours, "48");
   });
 
-  it("requires explicit allergen information and verification evidence", () => {
-    assert.throws(() => parseProduct(product({ allergenVerification: "VERIFIED" })), /allergen information/);
-    assert.throws(() => parseProduct(product({ allergens: [], allergenVerification: "VERIFIED" })), /evidence/i);
-    const parsed = parseProduct(product({ allergens: [], allergenVerification: "VERIFIED", safetyEvidence: "Manufacturer declaration checked" }));
-    assert.deepEqual(parsed.allergens, []);
-    assert.equal(parsed.allergenVerification, "VERIFIED");
+  it("records allergen text from a new product without ever calling it verified", () => {
+    for (const allergens of [null, [], ["Milk"]]) assert.throws(() => parseProduct(product({ allergens, allergenVerification: "VERIFIED", safetyEvidence: "Label checked" })), /check its label on the Allergens page/);
+    const parsed = parseProduct(product({ allergens: ["Milk"], allergenVerification: "UNVERIFIED" }));
+    assert.deepEqual(parsed.allergens, ["Milk"]); assert.equal(parsed.allergenVerification, "UNVERIFIED");
   });
 
   it("rejects reversed temperature bounds and incompatible product fields", () => {

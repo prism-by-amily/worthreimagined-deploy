@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { getDb } from "@/lib/db";
+import { parseAllergenInput } from "@/lib/allergens/allergens";
+import { saveProductAllergens } from "@/lib/allergens/service";
 import { locationContext, type InventoryContext } from "@/lib/inventory/context";
 import { inventoryOverview } from "@/lib/inventory/queries";
 import { expiryAttention, listExpiries } from "@/lib/expiry/list";
@@ -33,7 +35,7 @@ test("stock engine on isolated synthetic restaurant data",async t=>{
  const product=await db.product.create({data:{organisationId:org.id,name:"Synthetic flour",normalisedName:"synthetic flour",trackingMode:"BULK",unit:"KG",storageType:"AMBIENT",createdBy:owner}});
  const packaged=await db.product.create({data:{organisationId:org.id,name:"Synthetic tins",normalisedName:"synthetic tins",trackingMode:"PACKAGED",unit:"EACH",quantityPerContainer:10,storageType:"AMBIENT",createdBy:owner}});
  const supplier=await db.supplier.create({data:{organisationId:org.id,name:"Synthetic supplier",normalisedName:"synthetic supplier",createdBy:owner}});
- const batch=(quantity="30",overrides:Partial<BatchInput>={}):BatchInput=>({product:{id:product.id},trackingMode:"BULK",unit:"KG",manufacturerBatchNumber:`LOT-${randomUUID()}`,missingBatchReason:null,quantityQuality:"VERIFIED",quantityPerContainer:null,receivedContainerCount:null,acceptedContainerCount:null,rejectedContainerCount:null,quarantinedContainerCount:null,receivedQuantity:quantity,acceptedQuantity:quantity,rejectedQuantity:"0",quarantinedQuantity:"0",dateType:"NOT_APPLICABLE",printedExpiryDate:null,missingDateReason:"Synthetic fixture with no printed date",storageLocationId:storage.id,quarantineStorageLocationId:null,packagingCondition:"INTACT",deliveryTemperature:null,dispositionReason:null,qualityReviewNote:null,cost:null,...overrides});
+ const batch=(quantity="30",overrides:Partial<BatchInput>={}):BatchInput=>({product:{id:product.id},trackingMode:"BULK",unit:"KG",manufacturerBatchNumber:`LOT-${randomUUID()}`,missingBatchReason:null,allergenCheckId:null,quantityQuality:"VERIFIED",quantityPerContainer:null,receivedContainerCount:null,acceptedContainerCount:null,rejectedContainerCount:null,quarantinedContainerCount:null,receivedQuantity:quantity,acceptedQuantity:quantity,rejectedQuantity:"0",quarantinedQuantity:"0",dateType:"NOT_APPLICABLE",printedExpiryDate:null,missingDateReason:"Synthetic fixture with no printed date",storageLocationId:storage.id,quarantineStorageLocationId:null,packagingCondition:"INTACT",deliveryTemperature:null,dispositionReason:null,qualityReviewNote:null,cost:null,...overrides});
  const receive=(rows:BatchInput[])=>registerStock(c,parseRegistration({expectedLocationId:c.locationId,supplier:{id:supplier.id},receivedAt:new Date().toISOString(),invoiceReference:`SYN-${randomUUID()}`,notes:"Synthetic test stock",batches:rows}),randomUUID());
  const receipt=await receive([batch()]);const batchId=receipt.batchIds[0];
  const movement=async(type:string,quantity:string,id=batchId,overrides:Record<string,unknown>={},context=c)=>{const b=await db.inventoryBatch.findUniqueOrThrow({where:{id}});return parseMovement({expectedLocationId:context.locationId,requestKey:randomUUID(),batchId:id,containerId:null,bucket:"AVAILABLE",type,quantity,unit:b.unit,occurredAt:new Date().toISOString(),referenceId:`SYN-${randomUUID()}`,notes:"Synthetic movement test",expectedRevision:b.stockRevision,...overrides});};
@@ -236,13 +238,13 @@ test("stock engine on isolated synthetic restaurant data",async t=>{
    // Every listed batch must belong to the ingredient it is shown under.
    const owners=new Map((await db.inventoryBatch.findMany({where:s,select:{id:true,productId:true}})).map(entry=>[entry.id,entry.productId]));
    for(const item of view.items){assert.equal(item.batches.length,1);assert.equal(owners.get(item.batches[0].id!),item.productId,item.name);}
-   const [lot]=find("Surplus chicken").batches;assert.equal(lot.plan,null);assert.equal(lot.eligible,"20000");assert.equal(Number(lot.unitCost),.0062);assert.equal(lot.safe?.unproven,null);assert(Number(spare(lot,0))>3000);assert.equal(lot.safe?.levels.length,4);
+   const [lot]=find("Surplus chicken").batches;assert.equal(lot.plan,null);assert.equal(lot.allergens,"UNCHECKED");assert.equal(lot.eligible,"20000");assert.equal(Number(lot.unitCost),.0062);assert.equal(lot.safe?.unproven,null);assert(Number(spare(lot,0))>3000);assert.equal(lot.safe?.levels.length,4);
    // The same amount as the ingredient's own forecast, from the same counts.
    const own=(await consumptionHistory(k,new URLSearchParams({groupBy:"ingredient",productId:chicken.id}))).ingredients![0].surplus;assert(own?.state==="ready");assert(Math.abs(Number(own.batches[0].quantity)-Number(lot.safe!.levels[0].quantity))<=10);
    const today=await kitchenToday(k,new Date()),due=await countPlan(k);assert.deepEqual(today.surplus,{checked:5,batches:4});assert.deepEqual(today.counts,{due:due.due,urgent:due.urgent});
    for(const context of [k,c]){
     const [{summary,horizon},attention,{counts}]=await Promise.all([inventoryOverview(context),expiryAttention(context),listExpiries(context,expirySearch({}))]);
-    assert.deepEqual(attention,{pastUseBy:counts.expired,pastBestBefore:counts.review,undated:counts.unknown});
+    const {useByToday,useByTomorrow,...gone}=attention;assert.deepEqual(gone,{pastUseBy:counts.expired,pastBestBefore:counts.review,undated:counts.unknown});if(context===k)assert.deepEqual([useByToday,useByTomorrow],[0,0]);
     const ten=horizon.days.slice(0,11).reduce((sum,day)=>sum+day.useBy+day.bestBefore,0);assert.equal(ten,summary.expiringSoon.state==="ready"||summary.expiringSoon.state==="empty"?summary.expiringSoon.value:null);
     const items=horizon.days.flatMap(day=>day.items);for(const item of items){const row=await db.inventoryBatch.findFirstOrThrow({where:{organisationId:context.organisationId,restaurantLocationId:context.locationId,internalCode:item.code},include:{product:true}});assert.equal(row.product.name,item.name);}
     if(context===k)assert(items.length>0);
@@ -253,7 +255,10 @@ test("stock engine on isolated synthetic restaurant data",async t=>{
    // Tiles follow the search, and planned food comes before open offers.
    const none={PLANNED:0,AVAILABLE:0,NEEDS_REVIEW:0,EXPIRED:0,CANCELLED:0,DELETED:0},soon=Date.now();
    const listed=await listOffers(k,offerSearch({}));assert.deepEqual(listed.counts,{...none,PLANNED:1});assert.equal(listed.total,1);
-   await createOffer(k,{expectedLocationId:k.locationId,planId:plan.plan.id,expectedRevision:1,requestKey:randomUUID(),quantity:"1000",mode:"SALE",audience:"EVERYONE",priceMinor:150,collectionStart:new Date(soon+600000).toISOString(),collectionEnd:new Date(soon+3600000).toISOString(),notes:""});
+   const offer=()=>createOffer(k,{expectedLocationId:k.locationId,planId:plan.plan.id,expectedRevision:1,requestKey:randomUUID(),quantity:"1000",mode:"SALE",audience:"EVERYONE",priceMinor:150,collectionStart:new Date(soon+600000).toISOString(),collectionEnd:new Date(soon+3600000).toISOString(),notes:""});
+   await assert.rejects(offer(),/product’s allergens/);
+   await saveProductAllergens(k,chicken.id,parseAllergenInput({action:"VERIFY",expectedLocationId:k.locationId,expectedRevision:0,requestKey:randomUUID(),contains:[],mayContain:[],details:null,evidence:"Synthetic label",wholeLabelRead:true,batches:[{id:lot.id,match:"CURRENT"}]}));
+   assert.equal((await surplusList(k)).items.find(item=>item.name==="Surplus chicken")!.batches[0].allergens,"CONFIRMED");await offer();
    const both=await listOffers(k,offerSearch({}));assert.deepEqual(both.items.map(item=>item.status),["PLANNED","AVAILABLE"]);assert.equal(both.total,2);
    const sales=await listOffers(k,offerSearch({mode:"SALE",q:"surplus chick"}));assert.deepEqual(sales.counts,{...none,AVAILABLE:1});assert.equal(sales.items.length,1);
    const missed=await listOffers(k,offerSearch({q:"no such food",status:"PLANNED"}));assert.equal(missed.total,0);assert.deepEqual(missed.counts,none);

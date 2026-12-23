@@ -5,6 +5,7 @@ import form from "@/components/inventory/stock-form.module.css";
 import labels from "@/components/inventory/container-labels.module.css";
 import offers from "@/components/offers/offers.module.css";
 import team from "@/components/team/team.module.css";
+import allergens from "@/components/allergens/allergens.module.css";
 import shared from "@/components/stock/stock.module.css";
 import { Bone, HeadingBones, Lines, Loading, skeletonStyles as bones, times } from "./skeleton";
 
@@ -48,6 +49,16 @@ export function OpeningRuleSkeleton() {
   return <><HeadingBones /><Loading label="Loading the opening rule…"><div className={form.ruleEditor}><div className={form.openingRule}><div className={bones.stack}>
     <Lines w={110} small="80%" /><div className={shared.split}>{field(0)}{field(1)}</div><div className={shared.split}>{field(2)}</div>{field(3, 84)}{field(4, 84)}
   </div></div></div></Loading></>;
+}
+
+export function ProductAllergensSkeleton() {
+  return <div className={allergens.page}><HeadingBones /><Loading label="Loading this product’s allergens…"><div className={allergens.layout}>
+    <div className={allergens.main}>
+      <div className={allergens.panel}><Lines w={190} small="60%" h={18} /><Bone h={86} r={4} /></div>
+      <div className={allergens.panel}><Lines w={240} small="70%" h={18} /><ul className={allergens.batches}>{times(3).map(row => <li key={row}><Lines w={150} small={230} /><Bone w={110} h={20} /></li>)}</ul></div>
+    </div>
+    <div className={allergens.side}><div className={allergens.panel}><Lines w={170} small="90%" h={18} /><Bone w={120} h={46} r={12} /></div><div className={allergens.panel}><Bone w={110} h={18} />{times(2).map(row => <Lines key={row} w="85%" small="55%" />)}</div></div>
+  </div></Loading></div>;
 }
 
 export function OffersSkeleton() {
