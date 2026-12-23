@@ -11,6 +11,7 @@ import { parseRegistration } from "@/lib/inventory/validation";
 import { addTeamMember, changeTeamRole, listTeam, passwordChanged, removeTeamMember } from "@/lib/accounts/team";
 import { parseNewMember } from "@/lib/accounts/team-input";
 import { parseCreate, parseMovement, parseReconciliation } from "@/lib/stock/domain";
+import { notifications } from "@/lib/notifications/service";
 import { recordMovement } from "@/lib/stock/movements";
 import { changeReconciliation, createReconciliation, getReconciliation } from "@/lib/stock/reconciliations";
 import { balances, movementHistory, stockOptions } from "@/lib/stock/queries";
@@ -101,6 +102,10 @@ try {
   const counts = recorded.items.map(item => ({ id: item.id, actualQuantity: item.id === available.id ? "19000" : item.expectedQuantity!.toFixed() }));
   const submitted = await changeReconciliation(staffAt, draft.id, parseReconciliation({ expectedLocationId: kitchen.id, requestKey: randomUUID(), expectedRevision: blind.revision, action: "SUBMIT", notes: "", items: counts }));
   assert.equal(submitted.status, "SUBMITTED");
+  const bell = async (context: InventoryContext) => { const { items, missing } = await notifications(context); assert.deepEqual(missing, []); return items; };
+  assert.match((await bell(managerAt)).find(item => item.kind === "approval")?.detail ?? "", /^Submitted today at /);
+  assert(!(await bell(staffAt)).some(item => item.kind !== "count"), "staff aren't told about approvals");
+  assert.deepEqual(await bell(await locationContext(owner, other.id)), [], "another restaurant's jobs never show");
   await assert.rejects(changeReconciliation(staffAt, draft.id, parseReconciliation({ expectedLocationId: kitchen.id, requestKey: randomUUID(), expectedRevision: submitted.revision, action: "APPROVE", notes: "", items: [] })), /Only a manager can approve/);
   await assert.rejects(changeReconciliation(managerAt, draft.id, parseReconciliation({ expectedLocationId: kitchen.id, requestKey: randomUUID(), expectedRevision: submitted.revision, action: "APPROVE", notes: "", items: [] })), /Say why it is higher before approving/);
   await assert.rejects(changeReconciliation(managerAt, draft.id, parseReconciliation({ expectedLocationId: kitchen.id, requestKey: randomUUID(), expectedRevision: submitted.revision, action: "APPROVE", notes: "", items: [{ id: available.id, actualQuantity: "20000", increaseReason: "FOUND" }] })), /Approval cannot change counts/);
@@ -110,6 +115,24 @@ try {
   assert.equal(correction.quantity.toFixed(), "1000"); assert.match(correction.reason ?? "", /Found more of this batch/);
   assert.equal((await getReconciliation(managerAt, draft.id)).items.find(item => item.id === available.id)?.increaseReason, "FOUND");
   pass("blind counts: staff submit without recorded amounts; managers must explain higher counts at approval and can’t change them");
+
+  // --- Notifications: a line per job, gone once it is done; staff only ever see counts ---
+  assert(!(await bell(managerAt)).some(item => item.kind === "approval"), "approving clears the line");
+  const day = (ahead: number) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
+  const [tomorrowId] = (await deliver({ ...batch, manufacturerBatchNumber: `USE-${run}`, dateType: "USE_BY", printedExpiryDate: day(1), missingDateReason: null })).batchIds;
+  const planned = (id: string) => db.expiryActionPlan.create({ data: { organisationId: org.id, restaurantLocationId: kitchen.id, batchId: id, unit: "G", kind: "USE_FIRST", quantity: 1000, dueAt: new Date(Date.now() - 60_000), notes: "Synthetic plan", createdBy: manager.userId } });
+  const late = await planned(batchId);
+  const managerBell = await bell(managerAt);
+  assert.match(managerBell.find(item => item.kind === "use-by")?.title ?? "", /^1 batch reaches its use-by date tomorrow$/);
+  assert.equal(managerBell.find(item => item.kind === "plan")?.title, "Finish an overdue plan");
+  assert((await bell(staffAt)).every(item => item.kind === "count"), "no dates, plans or approvals for staff");
+  await db.expiryActionPlan.update({ where: { id: late.id }, data: { status: "COMPLETED" } });
+  assert(!(await bell(managerAt)).some(item => item.kind === "plan"), "finishing the plan clears the line");
+  // Once food is past its use-by date the only advice is to take it out of use.
+  await planned(tomorrowId);
+  await db.inventoryBatch.update({ where: { id: tomorrowId }, data: { printedExpiryDate: new Date(`${day(-1)}T00:00:00Z`) } });
+  assert.deepEqual((await bell(managerAt)).filter(item => ["expired", "use-by", "plan"].includes(item.kind)).map(item => item.kind), ["expired"]);
+  pass("notifications: managers see dates, approvals and overdue plans until they are done; staff see counts only");
 
   // --- Role changes and removal ---
   await assert.rejects(changeTeamRole(managerAt, staff.userId, { expectedLocationId: kitchen.id, role: "MANAGER" }), /Only an owner or admin can make someone a manager/);
@@ -126,6 +149,7 @@ try {
   const removed = await removeTeamMember(managerAt, staff.userId, kitchen.id);
   assert.equal(removed.organisationAccess, false);
   await assert.rejects(locationContext(staff.userId, kitchen.id), /not found/, "access ends on the next request");
+  await assert.rejects(notifications(staffAt), (error: { status: number }) => error.status === 404, "and so do their notifications");
   assert.equal(await db.membership.count({ where: { organisationId: org.id, userId: staff.userId } }), 0, "no restaurants left, so no organisation access");
   await assert.rejects(removeTeamMember(managerAt, staff.userId, kitchen.id), /isn’t on the team/);
   pass("role changes respect who may give which role; removal ends access and organisation membership");

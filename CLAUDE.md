@@ -84,7 +84,7 @@ export async function POST(request: Request) { return handle(async () => {
 ```
 
 - `handle`, `input` and `json` are in `src/lib/inventory/http.ts`. Throw `InventoryError(status, message, fields)` for expected failures; clients receive `{ error, fields }`.
-- Pages call the `src/lib` services directly. Client components call the API through `inventoryRequest` (`src/components/inventory/client-api.ts`), which also tells open tabs to refresh after stock changes. A new stock-changing endpoint must be added to its path check.
+- Pages call the `src/lib` services directly. Client components call the API through `inventoryRequest` (`src/components/inventory/client-api.ts`), which also tells open tabs to refresh after stock changes, and the bell after any saved change. A new stock-changing endpoint must be added to its path check.
 
 ### Adding an API route
 
@@ -122,8 +122,9 @@ New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigat
 - Quarantined and rejected stock is never usable.
 - Expiry plans and redistribution offers do not change stock. Only movements, receipts and approved counts do.
 - Batches keep a product snapshot from delivery; later catalogue edits must not alter it.
+- The bell (`src/lib/notifications`) is worked out live and stores nothing: a line goes when its job is done, never when it is read. Staff only get counts. A list that fails to load is reported, never shown as "nothing to do".
 - Consumption derived from counts is an estimate and must be labelled as one.
 
 ## Not built yet
 
-Container opening workflow, invite links (managers create staff logins with a temporary password instead), dropping the unused `location_memberships.can_register_stock` column, offer claiming/payment/handover, notifications, background jobs, and the pages marked `available: false` in `app-navigation.ts`.
+Container opening workflow, invite links (managers create staff logins with a temporary password instead), dropping the unused `location_memberships.can_register_stock` column, offer claiming/payment/handover, email or push notifications (the bell only shows live jobs), background jobs, and the pages marked `available: false` in `app-navigation.ts`.
