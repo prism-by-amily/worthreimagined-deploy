@@ -36,6 +36,7 @@ node --experimental-transform-types --import ./tests/inventory/register.mjs --te
 ## Database safety
 
 - **The documented Neon link (`.neon`) is the production branch.** Check which database the env files target before running `npm run dev`, `db:migrate`, `db:deploy`, `db:studio` or `test:neon`. Don't run migrations against production without explicit approval.
+- **Staging is the Neon branch `staging`** (`br-sweet-lake-bjsu2150`, host `ep-fragrant-tooth-bj7q3gvr`). It started schema-only, with no production data. `.github/workflows/migrate-staging.yml` applies migrations to it when they land on `develop`. Production migrations are never run from CI; they stay a manual, approved release step.
 - `scripts/*-dev.mjs` run against isolated Neon branches by overriding the connection in a child process; env files are untouched. Each has a hard-coded expiry and refuses to run after it:
 
 | Runner | Port | Branch expires (UTC) |
@@ -49,6 +50,10 @@ node --experimental-transform-types --import ./tests/inventory/register.mjs --te
 - Runtime uses the pooled `DATABASE_URL`; Prisma migrations use `DATABASE_URL_UNPOOLED`. Migrations are a separate release step, never part of build or startup.
 - Some rules exist only in migration SQL, not in `schema.prisma`: check constraints, append-only triggers (`stock_movements`, `expiry_action_events`, `stock_reconciliation_events`), guards on submitted/approved counts, receipt reconciliation, and the account-type guards on `account_profiles` and `memberships`. Read the SQL before changing those tables.
 - The Prisma client is generated into `src/generated/prisma` (gitignored). Use `@/generated/prisma/client` on the server, and `@/generated/prisma/browser` in code shared with the client.
+
+## Branches
+
+Feature branches target `develop`, which deploys to staging. `main` is production and only takes pull requests from `develop` or `hotfix/*` (enforced by CI's `release-source` job). After a hotfix, merge `main` back into `develop`. See "Branches and environments" in `README.md`.
 
 ## Layout
 

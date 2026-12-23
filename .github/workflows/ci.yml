@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, develop]
 
 permissions:
   contents: read
@@ -13,6 +13,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # main is production. It only takes develop (already checked on staging) or
+  # hotfix/* branches. Required on main by the repository ruleset.
+  release-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Only develop or hotfix/* may merge into main
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          if [ "$BASE" != "main" ]; then echo "Not a pull request into main."; exit 0; fi
+          case "$HEAD" in
+            develop|hotfix/*) echo "$HEAD may merge into main." ;;
+            *) echo "::error::Pull requests into main must come from develop or hotfix/*, not $HEAD. Merge into develop first so it runs on staging."; exit 1 ;;
+          esac
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -203,6 +203,66 @@ Postgres records, input/origin validation and cross-user isolation, then removes
 its fixtures. It does not verify email delivery. `WORTH_TEST_URL` can select a
 different localhost port. Never point it at an unrelated database or project.
 
+## Branches and environments
+
+```text
+feature/*  ── PR ──▶  develop  ── auto deploy ──▶  staging
+                         │
+                         └── PR "Release" ──▶  main  ── auto deploy ──▶  production
+hotfix/*   ── PR ──▶  main, then merge main back into develop
+```
+
+| | Staging | Production |
+| --- | --- | --- |
+| Git branch | `develop` | `main` |
+| Address | `https://worthreimagined-fhft-git-develop-harisankar12s-projects.vercel.app` (behind Vercel login) | `https://www.worthreimagined.com` |
+| Neon branch | `staging` (`br-sweet-lake-bjsu2150`, host `ep-fragrant-tooth-bj7q3gvr`) | `production` (`br-billowing-dream-bjsdrjgh`) |
+| Sign-in | its own Neon Auth, with its own users | production Neon Auth |
+| Migrations | `.github/workflows/migrate-staging.yml`, on every push to `develop` that changes `prisma/migrations` | manual, approved release step |
+
+**Staging starts empty.** The `staging` branch was created schema-only from
+production: same tables, triggers and checks, with no rows and no users. Sign up
+there with a test address you can open, and create test restaurants. No
+production customer data or logins are ever copied to it. Its Neon Auth
+settings match production: email verification is required, and sessions are
+revoked on password reset. Google sign-in isn't configured there.
+
+**Day to day.** Branch from `develop` and open pull requests into `develop`.
+CI runs on each pull request. Merging deploys to staging, and new migrations are
+applied to the staging database by the workflow above. Vercel builds as soon as
+the push lands, so the app may run for a minute before its migration finishes.
+
+**Releasing.** Open a pull request from `develop` into `main`, titled
+"Release …". Then:
+
+1. Take a Neon snapshot of production.
+2. Apply any new migrations to production (`npm run db:deploy` against the
+   production URL, with approval).
+3. Merge, and check the live site.
+
+Write migrations that the code already live in production can survive, for
+example by adding a column before using it and dropping old columns in a later
+release.
+
+**Rules enforced on GitHub.**
+- `main` and `develop` only change through pull requests that pass CI (`check`).
+- They can't be force-pushed or deleted. Repository admins can bypass these
+  rules in an emergency.
+- CI's `release-source` job fails any pull request into `main` that doesn't
+  come from `develop` or `hotfix/*`.
+- Dependabot opens its pull requests against `develop`.
+
+**Hotfixes.** Branch `hotfix/…` from `main`, open the pull request into `main`,
+release it as above, then merge `main` back into `develop`.
+
+**Secrets.**
+- Vercel holds the staging variables as Preview variables scoped to branch
+  `develop`: `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` and
+  `WORTH_APP_URL`. Other preview branches have no database and don't run.
+- GitHub holds `STAGING_DATABASE_URL_UNPOOLED` for the migration workflow, which
+  refuses any URL that isn't the staging host.
+- The staging database password differs from production.
+
 ## PWA
 
 The manifest supplies standalone installation metadata and PNG icons. The service worker registers only in production.

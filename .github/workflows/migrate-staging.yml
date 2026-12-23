@@ -1,0 +1,47 @@
+name: Migrate staging
+
+# Applies new Prisma migrations to the Neon staging branch when they land on
+# develop. Production is never migrated from CI: that stays a manual,
+# approved release step (see CLAUDE.md).
+on:
+  push:
+    branches: [develop]
+    paths: [prisma/migrations/**]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrate-staging
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Refuse anything but the staging branch
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.STAGING_DATABASE_URL_UNPOOLED }}
+        run: |
+          if [ -z "$DATABASE_URL_UNPOOLED" ]; then echo "::error::Add the STAGING_DATABASE_URL_UNPOOLED repository secret (Settings → Secrets and variables → Actions)."; exit 1; fi
+          case "$DATABASE_URL_UNPOOLED" in
+            *@ep-fragrant-tooth-bj7q3gvr.*) echo "Target: Neon staging branch." ;;
+            *) echo "::error::STAGING_DATABASE_URL_UNPOOLED does not point at the staging branch (ep-fragrant-tooth-bj7q3gvr)."; exit 1 ;;
+          esac
+      - run: npx prisma migrate deploy
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.STAGING_DATABASE_URL_UNPOOLED }}
+      - run: npx prisma migrate status
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.STAGING_DATABASE_URL_UNPOOLED }}
