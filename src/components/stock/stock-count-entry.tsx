@@ -16,15 +16,18 @@ export function StockCountEntry({ item, value, reason, disabled, timeZone, onCha
   const [unit, setUnit] = useState(() => defaultCountUnit(item));
   const [typed, setTyped] = useState<{ raw: string; canonical: string; unit: string } | null>(null);
   const [visual, setVisual] = useState<string | null>(null);
+  // Staff count blind: no recorded amount, no comparison.
+  const blind = item.expectedQuantity === null;
   const valid = validPhysicalCount(value, item);
   const higher = isIncrease(value, item), done = valid && (!higher || reason !== null);
   const reference = countReference(item);
   const choices = countFractions(item);
-  const difference = valid ? new Decimal(value).minus(item.expectedQuantity) : null;
+  const difference = valid && item.expectedQuantity !== null ? new Decimal(value).minus(item.expectedQuantity) : null;
   const shown = typed?.canonical === value && typed.unit === unit ? typed.raw : convertCount(value, item.unit, unit, false);
-  const fill = valid && new Decimal(reference).gt(0) ? Math.max(0, Math.min(100, new Decimal(value).div(reference).mul(100).toNumber())) : 0;
+  const fill = valid && reference !== null && new Decimal(reference).gt(0) ? Math.max(0, Math.min(100, new Decimal(value).div(reference).mul(100).toNumber())) : 0;
   const scope = `${item.batch.product.name}, ${item.container?.serial ?? item.batch.manufacturerBatchNumber ?? item.batch.internalCode}, ${item.bucket.toLowerCase()}`;
   const batch = item.batch.manufacturerBatchNumber ?? item.batch.internalCode;
+  const wasted = item.recordedWastage !== null && !new Decimal(item.recordedWastage).isZero();
   function choose(quantity: string, approximate = false) {
     setTyped(null);
     setVisual(approximate ? quantity : null);
@@ -35,20 +38,20 @@ export function StockCountEntry({ item, value, reason, disabled, timeZone, onCha
       <div><h4 id={`${id}-title`}>{item.container?.serial ?? `Batch ${batch}`}</h4><p>{item.container && <>Batch {batch} · </>}{item.effectiveDeadlineAt && expiryDay(item.effectiveDeadlineAt, timeZone) ? `Expires ${shortDate(new Date(Date.parse(item.effectiveDeadlineAt) - 1).toISOString(), timeZone)}` : "Expiry not recorded"}</p></div>
       <span className={`${styles.badge} ${item.bucket === "QUARANTINED" ? styles.warning : ""}`}>{item.bucket === "QUARANTINED" ? "Quarantined" : "Available"}</span>
     </header>
-    <div className={styles.quickCountReading}>
-      <div><span>Recorded</span><strong>{amount(item.expectedQuantity, item.unit)}</strong></div>
-      <span aria-hidden="true">→</span>
+    <div className={styles.quickCountReading} data-blind={blind || undefined}>
+      {!blind && <><div><span>Recorded</span><strong>{amount(item.expectedQuantity!, item.unit)}</strong></div>
+      <span aria-hidden="true">→</span></>}
       <div><span>Left now</span><strong>{valid ? amount(value, item.unit) : value ? "Check amount" : "Not checked"}</strong></div>
     </div>
     <div className={styles.quickCountMeter} aria-hidden="true"><span style={{ width: `${fill}%` }} /></div>
     <fieldset disabled={disabled} className={styles.quickCountControls}>
       <legend className={styles.quickCountLegend}>How much is left?</legend>
       <div className={styles.quickCountMain}>
-        <button type="button" aria-label={`${scope}: same as recorded, ${amount(item.expectedQuantity, item.unit)}`} aria-pressed={valid && new Decimal(value).eq(item.expectedQuantity)} onClick={() => choose(item.expectedQuantity)}>Same as recorded</button>
+        {!blind && <button type="button" aria-label={`${scope}: same as recorded, ${amount(item.expectedQuantity!, item.unit)}`} aria-pressed={valid && new Decimal(value).eq(item.expectedQuantity!)} onClick={() => choose(item.expectedQuantity!)}>Same as recorded</button>}
         <button type="button" aria-label={`${scope}: empty`} aria-pressed={valid && new Decimal(value).isZero()} onClick={() => choose("0")}>Empty</button>
       </div>
       {choices.length > 0 && <>
-        <p className={styles.quickCountReference}>{item.container ? `Of one full container (${amount(reference, item.unit)})` : `Of the recorded ${amount(reference, item.unit)}`} · visual estimate</p>
+        <p className={styles.quickCountReference}>{item.container ? `Of one full container (${amount(reference!, item.unit)})` : `Of the recorded ${amount(reference!, item.unit)}`} · visual estimate</p>
         <div className={styles.quickCountFractions}>
           {choices.map(choice => <button type="button" key={choice.label} aria-label={`${scope}: ${choice.label} left, ${amount(choice.quantity, item.unit)}`} aria-pressed={valid && new Decimal(value).eq(choice.quantity)} onClick={() => choose(choice.quantity, choice.fraction !== "1")}><strong>{choice.label}</strong><span>{amount(choice.quantity, item.unit)}</span></button>)}
         </div>
@@ -70,8 +73,8 @@ export function StockCountEntry({ item, value, reason, disabled, timeZone, onCha
       </div>}
       <div className={styles.quickCountStatus}><span>{higher && !done ? "Needs a reason" : valid ? `${visual === value ? "Approximate count" : "Count entered"} ✓${difference && !difference.isZero() ? ` · ${signedAmount(difference.toFixed(), item.unit)}` : ""}` : "Needs a count"}</span><button type="button" disabled={!value} onClick={() => choose("")}>Clear</button></div>
     </fieldset>
-    {(item.container && !choices.length || !new Decimal(item.recordedWastage).isZero()) && <dl className={styles.quickCountFacts}>
-      {!new Decimal(item.recordedWastage).isZero() && <div><dt>Waste already deducted</dt><dd>{amount(item.recordedWastage, item.unit)}</dd></div>}
+    {(item.container && !choices.length || wasted) && <dl className={styles.quickCountFacts}>
+      {wasted && <div><dt>Waste already deducted</dt><dd>{amount(item.recordedWastage!, item.unit)}</dd></div>}
       {item.container && !choices.length && <div><dt>Full container</dt><dd>{amount(item.container.initialQuantity, item.unit)}</dd></div>}
     </dl>}
   </article>;

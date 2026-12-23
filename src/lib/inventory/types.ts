@@ -34,7 +34,7 @@ export type RegistrationInput = {
   expectedLocationId: string; supplier: ReferenceOrDraft<SupplierDraft>;
   receivedAt: string; invoiceReference: string | null; notes: string | null; batches: BatchInput[];
 };
-export type LocationOption = { id: string; name: string; organisationId: string; organisationName: string; timeZone: string; currency: string; canRegisterStock: boolean; canManage: boolean };
+export type LocationOption = { id: string; name: string; organisationId: string; organisationName: string; timeZone: string; currency: string; access: "MANAGER" | "STAFF"; canRegisterStock: boolean; canManage: boolean };
 export type InventoryBootstrap = { available: boolean; locations: LocationOption[]; selectedId: string; organisations: { id: string; name: string; role: string }[] };
 export type ProductOption = ProductDraft & { id: string };
 export type OpeningRuleInput = Pick<ProductDraft, "manufacturerOpeningInstructions" | "openingLifeHours" | "openingRuleVerification" | "afterOpeningStorageType" | "afterOpeningStorageInstructions" | "openingRuleEvidence">;

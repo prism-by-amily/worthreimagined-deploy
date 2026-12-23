@@ -28,7 +28,7 @@ export async function saveActionPlan(context: InventoryContext, batchId: string,
       return await getDb().$transaction(async (tx) => {
         const fresh = await locationContext(context.userId, context.locationId, tx);
         if (fresh.organisationId !== context.organisationId || fresh.locationId !== input.expectedLocationId) throw new InventoryError(409, "The restaurant changed. Reload the action plan.");
-        if (!fresh.canManage) throw new InventoryError(403, "Only an owner or admin can manage expiry action plans.");
+        if (!fresh.canManage) throw new InventoryError(403, "Only a manager can manage expiry action plans.");
         const scope = { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId };
         const replay = await tx.expiryActionEvent.findUnique({ where: { organisationId_restaurantLocationId_requestKey: { ...scope, requestKey: input.requestKey } }, select: { payloadHash: true, plan: { select: planSelect } } });
         if (replay) {

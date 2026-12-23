@@ -60,7 +60,7 @@ function Batch({ item, batch, level, asOf, timeZone, access, onSaved }: Omit<Pro
     {plan ? <div className={styles.plan}><Check size={16} aria-hidden="true" /><p><strong>{outlookAmount(plan.quantity, unit)}</strong> of this batch is planned {planText[plan.kind]}.{plan.kind === "REDISTRIBUTE" && safe && Number(plan.quantity) > Number(amount) && <> <strong>That’s more than is spare{level > 0 ? ` if you’re ${busyLevels[level]}% busier` : " now"}.</strong></>}</p>
       <div>{plan.kind === "REDISTRIBUTE" && <Link className={styles.action} href="/redistribution">Create the offer</Link>}<Link className={styles.quiet} href={manage}>Manage plan</Link></div></div>
       : free && access.canManage ? <GiveForm {...{ item, batch, level, asOf, timeZone, onSaved }} locationId={access.locationId} />
-      : free ? <p className={styles.fine}>An owner or admin can plan to give this away.</p>
+      : free ? <p className={styles.fine}>A manager can plan to give this away.</p>
       : over && batch.id && <Link className={styles.quiet} href={manage}>Plan to use it first, prepare or freeze it</Link>}
   </article>;
 }

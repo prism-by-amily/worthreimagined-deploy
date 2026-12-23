@@ -13,6 +13,19 @@ enum OrganisationRole {
   MEMBER
 }
 
+// What an organisation MEMBER may do at one restaurant. Owners and admins
+// manage every restaurant and never need a location role.
+enum LocationRole {
+  MANAGER
+  STAFF
+}
+
+enum TeamAction {
+  ADDED
+  ROLE_CHANGED
+  REMOVED
+}
+
 enum AccountKind {
   ORGANISATION
   RECIPIENT
@@ -31,9 +44,26 @@ model AccountProfile {
   recipientType RecipientType? @map("recipient_type")
   charityName String? @map("charity_name") @db.VarChar(150)
   charityNumber String? @map("charity_number") @db.VarChar(20)
+  // Set when a manager created this login with a temporary password.
+  passwordChangeRequired Boolean @default(false) @map("password_change_required")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("account_profiles")
+}
+
+// Who added, changed or removed restaurant access. Append-only (migration SQL).
+model TeamEvent {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String? @map("restaurant_location_id") @db.Uuid
+  actorUserId String @map("actor_user_id")
+  targetUserId String @map("target_user_id")
+  action TeamAction
+  role LocationRole?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organisationId, createdAt])
+  @@map("team_events")
 }
 
 model Organisation {
@@ -165,7 +195,9 @@ model LocationMembership {
   organisationId String @map("organisation_id") @db.Uuid
   restaurantLocationId String @map("restaurant_location_id") @db.Uuid
   userId String @map("user_id")
-  canRegisterStock Boolean @default(true) @map("can_register_stock")
+  role LocationRole @default(STAFF)
+  createdBy String? @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Cascade)
   membership Membership @relation(fields: [organisationId, userId], references: [organisationId, userId], onDelete: Cascade)
 

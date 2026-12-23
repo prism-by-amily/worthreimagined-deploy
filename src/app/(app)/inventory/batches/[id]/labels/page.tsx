@@ -15,7 +15,7 @@ import styles from "@/components/inventory/container-labels.module.css";
 export const metadata: Metadata = { title: "Container labels", robots: { index: false, follow: false } };
 
 async function load(id: string) {
-  try { return await getBatchLabels(await activeContext(), uuid(id, "batch")); }
+  try { return await getBatchLabels(await activeContext("deliveries"), uuid(id, "batch")); }
   catch (error) {
     if (error instanceof InventoryError) {
       if (error.status === 401) redirect("/auth/sign-in");

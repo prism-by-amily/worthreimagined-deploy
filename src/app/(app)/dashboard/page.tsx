@@ -5,6 +5,7 @@ import { connection } from "next/server";
 import { currentUser } from "@/lib/organisations";
 import { getDashboardSummary } from "@/lib/dashboard/summary";
 import { DashboardSkeleton, DashboardView } from "@/components/dashboard/dashboard-view";
+import { guardPage } from "@/lib/inventory/page-guard";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -16,6 +17,7 @@ async function KitchenToday() {
 
 export default async function DashboardPage() {
   await connection();
+  await guardPage("dashboard");
   const user = await currentUser();
   if (!user) redirect("/auth/sign-in");
   if (user.emailVerified !== true) redirect("/auth/verify-email");

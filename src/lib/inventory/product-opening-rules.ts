@@ -26,7 +26,7 @@ export async function saveProductOpeningRule(context: InventoryContext, id: stri
   return getDb().$transaction(async (tx) => {
     const fresh = await locationContext(context.userId, context.locationId, tx);
     if (fresh.organisationId !== context.organisationId) throw new InventoryError(409, "The restaurant context changed. Reload and try again.");
-    if (!fresh.canManage) throw new InventoryError(403, "Only an owner or admin can change product opening rules.");
+    if (!fresh.canManage) throw new InventoryError(403, "Only a manager can change product opening rules.");
     const product = await tx.product.findFirst({ where: { id, organisationId: fresh.organisationId, archivedAt: null }, select: { id: true } });
     if (!product) throw new InventoryError(404, "Product not found.");
     const verified = rule.openingRuleVerification === "VERIFIED";

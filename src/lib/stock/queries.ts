@@ -1,4 +1,5 @@
 import "server-only";
+import { Temporal } from "@js-temporal/polyfill";
 import { Prisma } from "@/generated/prisma/client";
 import type { InventoryContext } from "@/lib/inventory/context";
 import { uuid } from "@/lib/inventory/validation";
@@ -17,6 +18,9 @@ export function pageNumber(search: URLSearchParams) {
   const n = Number(search.get("page") ?? "1");
   if (!Number.isSafeInteger(n) || n < 1 || n > 10000) throw new InventoryError(422, "Choose a valid page.");
   return n;
+}
+function startOfToday(timeZone: string) {
+  return new Date(Temporal.Now.zonedDateTimeISO(timeZone).startOfDay().epochMilliseconds);
 }
 function range(search: URLSearchParams) {
   const from = search.get("from"), to = search.get("to");
@@ -42,7 +46,7 @@ export async function stockOptions(c: InventoryContext, search: URLSearchParams)
       tx.product.findMany({ where, select: { id: true, name: true, categoryId: true }, orderBy: [{ name: "asc" }, { id: "asc" }], take: INGREDIENT_PAGE_SIZE, skip: (page-1)*INGREDIENT_PAGE_SIZE }),
       tx.product.count({ where }), tx.product.count({ where: base }),
     ]);
-    return { products: products.map(p => ({ ...p, frequencyHours: frequency.get(p.id) ?? null, lastCheck: checked.get(p.id) ?? null })), categories, storage, total, page, summary: { all }, canWrite: fresh.canRegisterStock, canManage: fresh.canManage, locationId: fresh.locationId, timeZone: fresh.timeZone, asOf: asOf.toISOString() };
+    return { products: products.map(p => ({ ...p, frequencyHours: frequency.get(p.id) ?? null, lastCheck: checked.get(p.id) ?? null })), categories, storage, total, page, summary: { all }, canWrite: fresh.canRegisterStock, canManage: fresh.canManage, access: fresh.access, locationId: fresh.locationId, timeZone: fresh.timeZone, asOf: asOf.toISOString() };
   }, "read");
 }
 export async function balances(c: InventoryContext, search: URLSearchParams) {
@@ -57,16 +61,23 @@ export async function balances(c: InventoryContext, search: URLSearchParams) {
       where.AND = [...(Array.isArray(where.AND) ? where.AND : []), { OR: [{ trackingMode: "BULK", printedDeadlineAt: deadline }, { trackingMode: "PACKAGED", containers: { some: { effectiveDeadlineAt: deadline } } }] }];
     }
     const [items, total] = await Promise.all([tx.inventoryBatch.findMany({ where, include: { product: { select: { id: true, name: true, categoryId: true } }, storage: { select: { name: true } }, quarantineStorage: { select: { name: true } }, containers: { orderBy: { serial: "asc" } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 25, skip: (page-1)*25 }), tx.inventoryBatch.count({ where })]);
-    return { items, total, page };
+    if (fresh.access === "MANAGER") return { items, total, page };
+    // Staff record waste against a batch or container but never see amounts, so counts stay blind.
+    // Empty containers are left out: nothing can be used or wasted from them.
+    return { items: items.map(batch => ({ ...batch, bulkAvailableQuantity: null, bulkQuarantinedQuantity: null,
+      containers: batch.containers.filter(container => container.remainingQuantity.gt(0)).map(container => ({ ...container, remainingQuantity: null, initialQuantity: null })) })), total, page };
   }, "read");
 }
 export async function movementHistory(c: InventoryContext, search: URLSearchParams) {
   return stockTransaction(c,c.locationId,async (tx,fresh) => {
     const page=pageNumber(search), q=(search.get("q")??"").slice(0,150), type=search.get("type"), productId=search.get("productId"), {start,end}=range(search);
     if(type && !movementTypes.includes(type as typeof movementTypes[number])) throw new InventoryError(422,"Choose a valid movement type.");
-    const where: Prisma.StockMovementWhereInput={...scope(fresh), ...(type?{transactionType:type as typeof movementTypes[number]}:{}), ...(productId?{batch:{productId:uuid(productId,"ingredient")}}:{}), ...(start||end?{occurredAt:{gte:start,lte:end}}:{}), ...(q?{OR:[{referenceId:{contains:q,mode:"insensitive"}},{reason:{contains:q,mode:"insensitive"}},{batch:{product:{name:{contains:q,mode:"insensitive"}}}},{batch:{manufacturerBatchNumber:{contains:q,mode:"insensitive"}}}]}:{})};
+    // Staff see only what they recorded since local midnight, without running balances.
+    const own: Prisma.StockMovementWhereInput=fresh.access==="MANAGER"?{}:{recordedBy:fresh.userId,recordedAt:{gte:startOfToday(fresh.timeZone)}};
+    const where: Prisma.StockMovementWhereInput={...scope(fresh), ...own, ...(type?{transactionType:type as typeof movementTypes[number]}:{}), ...(productId?{batch:{productId:uuid(productId,"ingredient")}}:{}), ...(start||end?{occurredAt:{gte:start,lte:end}}:{}), ...(q?{OR:[{referenceId:{contains:q,mode:"insensitive"}},{reason:{contains:q,mode:"insensitive"}},{batch:{product:{name:{contains:q,mode:"insensitive"}}}},{batch:{manufacturerBatchNumber:{contains:q,mode:"insensitive"}}}]}:{})};
     const [items,total]=await Promise.all([tx.stockMovement.findMany({where,include:{batch:{select:{productId:true,internalCode:true,manufacturerBatchNumber:true,product:{select:{name:true}}}}},orderBy:[{occurredAt:"desc"},{id:"desc"}],skip:(page-1)*50,take:50}),tx.stockMovement.count({where})]);
-    return {items,total,page};
+    if(fresh.access==="MANAGER")return {items,total,page};
+    return {items:items.map(item=>({...item,previousStockQuantity:null,updatedStockQuantity:null})),total,page};
   },"read");
 }
 export async function reconciliationHistory(c: InventoryContext, search: URLSearchParams) {

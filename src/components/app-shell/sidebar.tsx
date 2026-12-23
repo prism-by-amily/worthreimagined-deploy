@@ -6,10 +6,12 @@ import { usePathname } from "next/navigation";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Tooltip } from "@/components/ui/tooltip";
-import { navigationGroups } from "@/lib/app-navigation";
+import { navigationFor } from "@/lib/app-navigation";
+import type { Access } from "@/lib/accounts/permissions";
 import { cn } from "@/lib/utils";
 
-export function Sidebar({ mobile = false, expanded = false, drawerOpen = false, onNavigate, onToggle, onOpenDrawer }: {
+export function Sidebar({ access = "MANAGER", mobile = false, expanded = false, drawerOpen = false, onNavigate, onToggle, onOpenDrawer }: {
+  access?: Access;
   mobile?: boolean;
   expanded?: boolean;
   drawerOpen?: boolean;
@@ -37,8 +39,8 @@ export function Sidebar({ mobile = false, expanded = false, drawerOpen = false, 
       )}
       <nav id={mobile ? "mobile-navigation" : "desktop-navigation"} aria-label="Main navigation" className="app-navigation">
         <ul>
-          {navigationGroups.map(({ heading, items }, index) => (
-            <li key={items[0].href} className="app-nav-group">
+          {navigationFor(access).map(({ heading, footer, items }, index) => (
+            <li key={items[0].href} className="app-nav-group" data-footer={footer || undefined}>
               {heading && <span id={`${id}-${index}`} className="app-nav-heading">{heading}</span>}
               <ul aria-labelledby={heading ? `${id}-${index}` : undefined}>
                 {items.map(({ label, href, icon: Icon, available }) => {

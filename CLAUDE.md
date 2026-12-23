@@ -44,11 +44,11 @@ node --experimental-transform-types --import ./tests/inventory/register.mjs --te
 | `inventory-dev.mjs` (`dev:inventory`, `test:inventory:integration`) | 3200 | 2026-12-11 18:00 |
 | `expiry-actions-dev.mjs`, `redistribution-dev.mjs` | 3210 | 2026-12-18 18:00 |
 | `stock-engine-dev.mjs` (`test:stock:integration`) | 3220 | 2026-12-23 18:00 |
-| `account-types-dev.mjs` (same branch as stock-engine) | 3230 | 2026-12-23 18:00 |
+| `account-types-dev.mjs` (`test:team:integration`; same branch as stock-engine) | 3230 | 2026-12-23 18:00 |
 
   Once expired, provision a new branch and update the host, branch ID and date in the script. Don't just remove the guard.
 - Runtime uses the pooled `DATABASE_URL`; Prisma migrations use `DATABASE_URL_UNPOOLED`. Migrations are a separate release step, never part of build or startup.
-- Some rules exist only in migration SQL, not in `schema.prisma`: check constraints, append-only triggers (`stock_movements`, `expiry_action_events`, `stock_reconciliation_events`), guards on submitted/approved counts, receipt reconciliation, and the account-type guards on `account_profiles` and `memberships`. Read the SQL before changing those tables.
+- Some rules exist only in migration SQL, not in `schema.prisma`: check constraints, append-only triggers (`stock_movements`, `expiry_action_events`, `stock_reconciliation_events`), guards on submitted/approved counts, receipt reconciliation, the account-type guards on `account_profiles` and `memberships`, the append-only `team_events` trigger, and the check that only organisation accounts get `password_change_required`. Read the SQL before changing those tables.
 - The Prisma client is generated into `src/generated/prisma` (gitignored). Use `@/generated/prisma/client` on the server, and `@/generated/prisma/browser` in code shared with the client.
 
 ## Branches
@@ -91,7 +91,7 @@ export async function POST(request: Request) { return handle(async () => {
 1. If it has a new top-level prefix, add it to `publicRoutes` in `src/proxy.ts`. Otherwise signed-out clients get a login redirect instead of a JSON 401. "Public" there only means the handler does its own auth.
 2. Add it to `endpoints` in `tests/auth/verification.test.mjs`, which checks that unverified users get a 403 before any database access.
 
-New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigation.ts`.
+New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigation.ts`. Give each entry an `area`, and call `guardPage(area)` at the top of the page.
 
 ## Rules to preserve
 
@@ -100,7 +100,9 @@ New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigat
 - Session checks bypass the cookie cache on purpose. On the client, use `getFreshSession()` after auth changes.
 - Never trust a user, organisation, role or calculated total sent by the client. The `worth_location` cookie is only a candidate, revalidated by `locationContext`.
 - Accounts are either organisations or recipients (individuals and charities), and the type never changes. Only organisation accounts may enter `(app)` or hold memberships; recipients see only public offer data (`src/lib/redistribution/public.ts`), never internal IDs or codes.
-- Owners and admins manage every location in their organisation. Members need a `LocationMembership`, plus `canRegisterStock` to write.
+- Owners and admins manage every location in their organisation. Members need a `LocationMembership` with a role there: MANAGER (everything at that restaurant) or STAFF (counts, deliveries and waste only). `src/lib/accounts/permissions.ts` is the one place that decides this; `canManage` means manager at that restaurant.
+- Areas are deny by default. API routes call `activeContext(area)`; pages call `guardPage(area)` (`src/lib/inventory/page-guard.ts`). Staff never receive balances, costs, other people's entries or expected count amounts (counts are blind), so redact on the server, not only in the UI.
+- Raw SQL only as `` $queryRaw`…` `` or `` Prisma.sql`…` ``, so values are sent as parameters. Never `$queryRawUnsafe`, `$executeRawUnsafe`, `Prisma.raw`, or `$queryRaw(...)` with a plain string; lint enforces this (`sqlSafety` in `eslint.config.mjs`).
 - Scope every query by `organisationId` **and** `restaurantLocationId` (catalogue tables by organisation only). Inaccessible records return 404, not 403.
 
 **Writes**
@@ -124,4 +126,4 @@ New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigat
 
 ## Not built yet
 
-Container opening workflow, member invitations, offer claiming/payment/handover, notifications, background jobs, and the pages marked `available: false` in `app-navigation.ts`.
+Container opening workflow, invite links (managers create staff logins with a temporary password instead), dropping the unused `location_memberships.can_register_stock` column, offer claiming/payment/handover, notifications, background jobs, and the pages marked `available: false` in `app-navigation.ts`.

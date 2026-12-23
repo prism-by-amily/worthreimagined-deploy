@@ -23,8 +23,8 @@ export function stockVerification(product: StockSafetyProduct, input: BatchInput
   if (q.accepted.gt(0)) {
     if (input.dateType === "UNKNOWN" || ((input.dateType === "USE_BY" || input.dateType === "BEST_BEFORE") && !deadline)) throw new InventoryError(422, "Missing or unknown printed dates require rejection or quarantine.");
     if (input.dateType === "USE_BY" && deadline && deadline <= now) throw new InventoryError(422, "Expired use-by stock cannot enter usable inventory.");
-    if (input.dateType === "NOT_APPLICABLE" && !context.canManage) throw new InventoryError(403, "An owner or admin must confirm that printed dates do not apply.");
-    if (input.dateType === "BEST_BEFORE" && deadline && deadline <= now && (!input.qualityReviewNote || !context.canManage)) throw new InventoryError(422, "An owner or admin must record a quality review before accepting stock past its best-before date.");
+    if (input.dateType === "NOT_APPLICABLE" && !context.canManage) throw new InventoryError(403, "A manager must confirm that printed dates do not apply.");
+    if (input.dateType === "BEST_BEFORE" && deadline && deadline <= now && (!input.qualityReviewNote || !context.canManage)) throw new InventoryError(422, "A manager must record a quality review before accepting stock past its best-before date.");
     if (input.packagingCondition !== "INTACT") throw new InventoryError(422, "Damaged, opened or unchecked packaging must be rejected or quarantined.");
     if (requiresTemperature && !temperatureInRange) throw new InventoryError(422, "Accepted stock requires a delivery temperature within verified product limits. Otherwise reject or quarantine it.");
   }

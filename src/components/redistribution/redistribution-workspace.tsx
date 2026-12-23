@@ -131,7 +131,7 @@ export function RedistributionWorkspace({ listing }: { listing: OfferListing }) 
             <div className={outlook.groupHead}><h2>{group.title}</h2>{group.hint && <p>{group.hint}</p>}</div>
             <ul>{group.list.map(row => { const { stock } = row, plan = row.source === "plan";
               const when = row.collectionStart && row.collectionEnd ? collectionWindow(row.collectionStart, row.collectionEnd, timeZone) : null, due = collectionWindow(stock.plan.dueAt, stock.plan.dueAt, timeZone);
-              const terms = plan ? stock.blocked ? { title: "Can’t be offered yet", note: "Open to see why" } : { title: canManage ? "Create offer" : "No offer yet", note: canManage ? "" : "An owner or admin can add one" } : { title: offerTerms(row), note: row.audience ? audienceLabels[row.audience] : "" };
+              const terms = plan ? stock.blocked ? { title: "Can’t be offered yet", note: "Open to see why" } : { title: canManage ? "Create offer" : "No offer yet", note: canManage ? "" : "A manager can add one" } : { title: offerTerms(row), note: row.audience ? audienceLabels[row.audience] : "" };
               return <li key={keyOf(row)}><button type="button" className={`${outlook.row} ${styles.row}`} aria-haspopup="dialog" onClick={() => choose(row)}>
                 <span className={outlook.art}><IngredientIllustration name={stock.name} /></span>
                 <span className={outlook.name}><strong>{stock.name}</strong><small>Batch {stock.batchLabel}</small></span>

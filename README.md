@@ -671,6 +671,16 @@ database-free test suites and `npm audit --omit=dev --audit-level=high`.
 Dependabot (`.github/dependabot.yml`) opens weekly npm and monthly Actions
 update PRs.
 
+**SQL injection.** Sign-in, sign-up and password resets never run our SQL:
+`/api/auth/[...path]` passes them to Neon Auth, which checks credentials on its
+own servers. Our queries go through Prisma, and hand-written SQL must use the
+tagged forms (`` $queryRaw`…` `` or `` Prisma.sql`…` ``), which send every
+`${value}` as a bound parameter. The `sqlSafety` block in `eslint.config.mjs`
+makes `$queryRawUnsafe`, `$executeRawUnsafe`, `Prisma.raw` and `$queryRaw(...)`
+with a plain string lint errors, so CI refuses them.
+`tests/auth/sql-safety.test.mjs` (part of `npm run test:auth`) checks that the
+rule still catches each of these.
+
 ## Organisation and individual/charity accounts
 
 There are now two kinds of account. **Organisations** (restaurants and food
@@ -736,3 +746,105 @@ tested on the synthetic branch with `node scripts/account-types-dev.mjs migrate`
 `… test` (the integration checks) and `… dev` (preview on localhost:3230). Unit
 tests are in `tests/accounts/accounts.test.ts`, which is part of
 `npm run test:inventory`.
+
+## Restaurant roles: managers and staff
+
+Each person in an organisation now has a role **at each restaurant**. This
+replaces the old `canRegisterStock` switch.
+
+| Who | Where | Can do |
+| --- | --- | --- |
+| Owner or admin (organisation role) | every restaurant | everything, including adding managers and creating restaurants |
+| Manager | the restaurants they're assigned to | everything there: dashboard, stock levels, costs, expiry, offers, the collection address, approving counts, product rules, adding and removing staff |
+| Staff | the restaurants they're assigned to | count stock, register deliveries (including CSV import and labels) and record waste |
+
+**One permission source.** `src/lib/accounts/permissions.ts` maps the
+organisation role and the restaurant role to `MANAGER` or `STAFF`, and lists
+the areas each can use. Access is denied unless allowed: API routes call
+`activeContext(area)` and pages call `guardPage(area)`. Staff get 404 for
+manager-only APIs and are redirected from manager-only pages to
+`/stock-reconciliation`, their home. `canManage` now means "manager at this
+restaurant", so every existing manager check (approving counts, compensations,
+expiry plans, offers, the collection address) also covers restaurant managers.
+
+**What staff see.** The menu shows only *Count stock*, *Deliveries* and
+*Waste*.
+- *Deliveries* (`/inventory`) is the delivery form and CSV import, with no
+  batch list or quantities.
+- *Waste* (`/stock-movements`) is the waste form plus the entries they
+  recorded today.
+- Scanning a container label shows the product and dates, but not the
+  remaining amount.
+
+The server leaves balances, costs and other people's entries out of every
+response to staff. Hiding them in the browser isn't enough.
+
+**Blind counts.** Staff never see the recorded amount. The server sends
+`expectedQuantity: null` and `recordedWastage: null`, and the count screen
+drops the *Recorded* reading and *Same as recorded*. A staff member can submit
+a count that is higher than recorded without giving a reason. The rule moves to
+approval instead:
+- The manager sees the difference and chooses *The recorded amount was wrong*
+  or *Found more of this batch* for each higher row.
+- Approval can carry those reasons but can't change a counted amount. To fix a
+  count, cancel the check and start a new one.
+
+**Team page (`/team`).** Managers see everyone with access to the current
+restaurant.
+- **Who can change what.** Managers add, change and remove staff there. Owners
+  and admins can also add managers. Nobody changes their own role, and owners
+  and admins aren't changed from this page.
+- **Adding someone.** Enter their name, email, role and a temporary password
+  (10–128 characters). The server checks `neon_auth."user"`, read-only:
+  - **New email:** it creates the login with Neon Auth's sign-up endpoint and
+    immediately signs that new session out. We never store the password.
+  - **Existing login:** that person keeps their own password. Recipient
+    accounts are refused.
+- **What gets saved.** One serializable transaction creates:
+  - the organisation account profile
+  - a `MEMBER` organisation membership
+  - the restaurant role
+  - an entry in `team_events`
+
+  Adding the same person with the same role again changes nothing.
+- **Removing someone** deletes their restaurant role, and their organisation
+  membership once they have no restaurants left. Access ends on their next
+  request.
+
+The API is `GET`/`POST /api/team` and `PATCH`/`DELETE /api/team/[id]`.
+
+**First sign-in.** A new staff member verifies their email with the code Neon
+sends, so everyone still needs an inbox they can open once. After that, the app
+sends them to `/change-password`. Until they change their password, every stock
+API returns 403 with `{ password: "CHANGE_REQUIRED" }`. The change goes through
+Neon Auth, which also signs out their other sessions.
+
+**History.** `team_events` records every add, role change and removal. A
+trigger makes it append-only, except when the organisation itself is deleted.
+
+**Known limits.**
+- Staff can tell which rows were recorded as empty, so they don't have to
+  count nothing.
+- A waste entry bigger than the batch is refused, which shows staff that the
+  balance is smaller.
+- Approved past checks show the counted amounts.
+- Adding an email that already has a login attaches that account without its
+  owner accepting first. A one-time invite link would fix this later.
+
+**Migration.** `20261222120000_location_roles` is additive:
+- the `LocationRole` and `TeamAction` enums
+- `location_memberships.role` (default `STAFF`), `created_by` and `created_at`
+- `account_profiles.password_change_required`, with a check that only
+  organisation accounts can have it
+- the `team_events` table and its trigger
+
+It **keeps** `can_register_stock`, because the deployment that is live while
+the migration runs, and the rollback target, still read it. Drop it in a
+later release. Apply the migration before deploying this code.
+
+**Tests.**
+- **Unit:** `tests/accounts/permissions.test.ts` and
+  `tests/accounts/team-input.test.ts`, both in `npm run test:inventory`.
+- **Integration:** `npm run test:team:integration` runs
+  `scripts/test-team-roles.ts` on the synthetic branch (expires 2026-12-23
+  18:00 UTC). It creates real `example.com` logins on that branch's Neon Auth.

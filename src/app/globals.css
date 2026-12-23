@@ -345,7 +345,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .app-navigation > ul { gap: 0; min-height: 100%; }
 .app-navigation li { flex-shrink: 0; }
 .app-nav-group + .app-nav-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
-.app-navigation .app-nav-group:last-child { margin-top: auto; border-top: 0; }
+.app-navigation .app-nav-group[data-footer] { margin-top: auto; border-top: 0; }
 /* The icon rail shows a line between groups. The heading stays available to screen readers. */
 .app-nav-heading { display: block; height: 0; overflow: hidden; padding-inline: 12px; color: var(--muted-foreground); font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; opacity: 0; }
 .app-nav-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; overflow: hidden; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 22px; background: var(--background); color: var(--muted-foreground); font-size: 14px; line-height: 1.4; text-align: left; white-space: nowrap; transition: background .15s, color .15s; }

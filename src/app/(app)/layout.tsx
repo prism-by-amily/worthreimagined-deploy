@@ -19,6 +19,8 @@ async function AuthenticatedShell({ children }: { children: ReactNode }) {
   // Available food; accounts without a type finish set-up first.
   const profile = await profileFor(user.id);
   if (profile?.kind !== "ORGANISATION") redirect(homePath({ signedIn: true, verified: true, kind: profile?.kind ?? null }));
+  // A login a manager created starts with a temporary password; replace it first.
+  if (profile.passwordChangeRequired) redirect("/change-password");
   const bootstrap = await getInventoryBootstrap(user.id);
   const sidebarExpanded = (await cookies()).get(SIDEBAR_COOKIE)?.value === "expanded";
   // Pass display data only; never serialize credentials or the session object.

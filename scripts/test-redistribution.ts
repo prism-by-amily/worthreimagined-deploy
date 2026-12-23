@@ -86,13 +86,13 @@ try {
   await assert.rejects(restoreOffer(otherContext, created.id), /not found/);
   const memberId = `offer-test-${randomUUID()}`;
   await db.membership.create({ data: { userId: memberId, organisationId: context.organisationId, role: "MEMBER" } });
-  await db.locationMembership.create({ data: { userId: memberId, organisationId: context.organisationId, restaurantLocationId: context.locationId, canRegisterStock: false } });
+  await db.locationMembership.create({ data: { userId: memberId, organisationId: context.organisationId, restaurantLocationId: context.locationId, role: "STAFF" } });
   const member = await locationContext(memberId, context.locationId);
   assert((await listOffers(member, search)).items.length > 0);
-  await assert.rejects(createOffer(member, { ...input, requestKey: randomUUID() }), /Only an owner or admin/);
-  await assert.rejects(cancelOffer(member, expired.id), /Only an owner or admin/);
-  await assert.rejects(deleteOffer(member, expired.id), /Only an owner or admin/);
-  await assert.rejects(restoreOffer(member, expired.id), /Only an owner or admin/);
+  await assert.rejects(createOffer(member, { ...input, requestKey: randomUUID() }), /Only a manager/);
+  await assert.rejects(cancelOffer(member, expired.id), /Only a manager/);
+  await assert.rejects(deleteOffer(member, expired.id), /Only a manager/);
+  await assert.rejects(restoreOffer(member, expired.id), /Only a manager/);
   const after = await db.inventoryContainer.findMany({ where: { batchId: batch.id }, select: { id: true, remainingQuantity: true, state: true, disposition: true } });
   assert.deepEqual(after.map((item) => ({ ...item, remainingQuantity: item.remainingQuantity.toFixed() })).sort((a, b) => a.id.localeCompare(b.id)), before);
   console.log("PASS: deletion persistence, Deleted filtering, allocation release, retry tombstones, safe restore, concurrent restoration/allocation protection, expired/cancelled recovery, location/role isolation, saved offers and unchanged physical stock.");

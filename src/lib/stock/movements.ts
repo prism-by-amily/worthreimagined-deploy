@@ -9,12 +9,14 @@ import { incomingTypes, type MovementInput } from "./domain";
 export async function recordMovement(c: InventoryContext, input: MovementInput) {
   return stockTransaction(c, input.expectedLocationId, async (tx, fresh) => {
     const s = scope(fresh), payloadHash = hash(input);
+    // Staff never see running balances, so counts stay blind.
+    const shown = <T extends object>(movement: T) => fresh.access === "MANAGER" ? movement : { ...movement, previousStockQuantity: null, updatedStockQuantity: null };
     const previous = await tx.stockMovement.findFirst({ where: { ...s, requestKey: input.requestKey } });
     if (previous) {
       if (previous.payloadHash !== payloadHash || previous.recordedBy !== fresh.userId) throw new InventoryError(409, "This request key was used for different movement input.");
-      return previous;
+      return shown(previous);
     }
-    if (!["CONSUMPTION", "WASTAGE", "EXPIRY"].includes(input.type) && !fresh.canManage) throw new InventoryError(403, "Only an owner or admin can record transfers, redistribution or stock corrections.");
+    if (!["CONSUMPTION", "WASTAGE", "EXPIRY"].includes(input.type) && !fresh.canManage) throw new InventoryError(403, "Only a manager can record transfers, redistribution or stock corrections.");
     const info = await tx.inventoryBatch.findFirst({ where: { ...s, id: input.batchId }, select: { productId: true } });
     if (!info) throw new InventoryError(404, "Stock batch not found.");
     const batch = (await loadBatches(tx, fresh, [info.productId], input.batchId)).find(b => b.id === input.batchId)!;
@@ -30,7 +32,7 @@ export async function recordMovement(c: InventoryContext, input: MovementInput) 
     const lastPhysicalCount = await tx.consumptionObservation.findFirst({ where: { ...s, productId: batch.productId, reconciliation: { items: { some: { batchId: batch.id } } } }, orderBy: { endAt: "desc" }, select: { endAt: true } });
     let affectsStock = !lastPhysicalCount || occurredAt > lastPhysicalCount.endAt;
     if (input.compensatesMovementId) {
-      if (!fresh.canManage) throw new InventoryError(403, "Only an owner or admin can compensate a movement.");
+      if (!fresh.canManage) throw new InventoryError(403, "Only a manager can compensate a movement.");
       const original = await tx.stockMovement.findFirst({ where: { ...s, id: input.compensatesMovementId, batchId: batch.id } });
       if (!original || !original.quantity.eq(q) || original.containerId !== input.containerId || (original.toBucket === input.bucket) === enters || original.transactionType === "STOCK_RECONCILIATION") throw new InventoryError(422, "A compensation must reverse the same stock, container and quantity. Use a new stock check to correct reconciliation.");
       if (occurredAt.getTime() !== original.occurredAt.getTime()) throw new InventoryError(422, "A compensating entry must use the original movement timestamp so it corrects the same observation period.");
@@ -47,6 +49,6 @@ export async function recordMovement(c: InventoryContext, input: MovementInput) 
     // A verified physical closing count already contains these historical
     // movements. Record their classification without depleting current stock twice.
     if (affectsStock) await setCountBalance(tx, batch, input.containerId, input.bucket, next, input.type, now);
-    return tx.stockMovement.create({ data: { ...s, batchId: batch.id, containerId: input.containerId, unit: batch.unit, transactionType: input.type, affectsStock, quantity: q, fromBucket: enters ? "EXTERNAL" : input.bucket, toBucket: enters ? input.bucket : input.type === "CONSUMPTION" ? "CONSUMED" : "DISCARDED", previousStockQuantity: retained, updatedStockQuantity: !affectsStock ? retained : enters ? retained.plus(q) : retained.minus(q), referenceId: input.referenceId, requestKey: input.requestKey, payloadHash, compensatesMovementId: input.compensatesMovementId, occurredAt, recordedBy: fresh.userId, reason: input.notes } });
+    return shown(await tx.stockMovement.create({ data: { ...s, batchId: batch.id, containerId: input.containerId, unit: batch.unit, transactionType: input.type, affectsStock, quantity: q, fromBucket: enters ? "EXTERNAL" : input.bucket, toBucket: enters ? input.bucket : input.type === "CONSUMPTION" ? "CONSUMED" : "DISCARDED", previousStockQuantity: retained, updatedStockQuantity: !affectsStock ? retained : enters ? retained.plus(q) : retained.minus(q), referenceId: input.referenceId, requestKey: input.requestKey, payloadHash, compensatesMovementId: input.compensatesMovementId, occurredAt, recordedBy: fresh.userId, reason: input.notes } }));
   });
 }

@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { confirmEmptyCounts, convertCount, countFractions, defaultCountUnit, isIncrease, validPhysicalCount } from "@/lib/stock/count-entry";
 import type { CountItem } from "@/lib/stock/views";
 
-const item = (id: string, expectedQuantity = "5000", extra: Partial<CountItem> = {}): CountItem => ({
-  id, expectedQuantity, unit: "G", container: null, containerId: null, batchId: id, bucket: "AVAILABLE", actualQuantity: null,
+const item = (id: string, expectedQuantity: string | null = "5000", extra: Partial<CountItem> = {}): CountItem => ({
+  id, expectedQuantity, recordedEmpty: expectedQuantity !== null && Number(expectedQuantity) === 0, unit: "G", container: null, containerId: null, batchId: id, bucket: "AVAILABLE", actualQuantity: null,
   recordedWastage: "0", storageLocationId: null, effectiveDeadlineAt: null,
   batch: { productId: "rice", internalCode: "RICE-01", manufacturerBatchNumber: null, storageLocationId: null, quarantineStorageLocationId: null, product: { name: "Rice", categoryId: null } }, ...extra,
 });
@@ -57,4 +57,21 @@ test("confirm empty only fills unchecked zero rows within the selected scope", (
   assert.deepEqual(result, { empty: "0", found: "125", active: "", hidden: "" });
   assert.equal(counts.empty, "");
   assert.deepEqual(confirmEmptyCounts([item("empty", "0")], result), result);
+});
+
+test("blind counts give staff no hint of the recorded amount", () => {
+  const loose = item("blind-bulk", null);
+  assert.deepEqual(countFractions(loose), []);
+  assert.equal(defaultCountUnit(loose), "KG");
+  assert.equal(isIncrease("999999", loose), false);
+  assert.equal(validPhysicalCount("12.5", loose), true);
+  // Every fraction of a container is offered, so a missing "Full" can't reveal an opened one.
+  const carton = item("blind-pack", null, { unit: "ML", container: { serial: "OAT-02", initialQuantity: "1000" } });
+  assert.deepEqual(countFractions(carton).map(x => x.label), ["¼", "½", "¾", "Full"]);
+  assert.equal(validPhysicalCount("1000.5", carton), false);
+});
+
+test("confirm empty follows the server's empty flag, including in blind counts", () => {
+  const rows = [item("used", null, { recordedEmpty: true }), item("open", null)];
+  assert.deepEqual(confirmEmptyCounts(rows, {}), { used: "0" });
 });
