@@ -1,6 +1,6 @@
 import { ExpiryFrame } from "@/components/expiry/expiry-frame";
-import { PrismLoader } from "@/components/prism-loader";
+import { OutlookSkeleton } from "@/components/stock/stock-skeletons";
 
 export default function ExpiryManagementLoading() {
-  return <ExpiryFrame><PrismLoader large label="Checking your stock dates…" /></ExpiryFrame>;
+  return <ExpiryFrame><OutlookSkeleton kind="expiry" selects={1} label="Checking your stock dates…" /></ExpiryFrame>;
 }

@@ -1,13 +1,14 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Brand } from "@/components/brand";
 import { SignOut } from "@/components/dashboard-controls";
+import { OffersShellSkeleton } from "@/components/skeleton/pages";
 import { accountState } from "@/lib/accounts/profile";
 import styles from "@/components/offers/offers.module.css";
 
 // Individuals and charities only see offers: no stock, dashboards or restaurant data.
-export default async function RecipientLayout({ children }: { children: ReactNode }) {
+async function RecipientShell({ children }: { children: ReactNode }) {
   await connection();
   const { user, profile, home } = await accountState();
   if (!user || profile?.kind !== "RECIPIENT") redirect(home);
@@ -19,4 +20,8 @@ export default async function RecipientLayout({ children }: { children: ReactNod
     </header>
     <main id="main" className={styles.main}>{children}</main>
   </div>;
+}
+
+export default function RecipientLayout({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<OffersShellSkeleton />}><RecipientShell>{children}</RecipientShell></Suspense>;
 }

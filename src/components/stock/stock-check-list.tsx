@@ -5,6 +5,7 @@ import { ArrowRight, ChevronRight, RefreshCw } from "lucide-react";
 import { inventoryRequest, messageFor } from "@/components/inventory/client-api";
 import type { CheckSummary, Options, Paged, ProductOption } from "@/lib/stock/views";
 import { dateTime, Pagination } from "./shared";
+import { HistoryRowsSkeleton } from "./stock-skeletons";
 import shared from "./stock.module.css";
 import styles from "./stock-check.module.css";
 
@@ -56,9 +57,9 @@ export function CheckHistory({ checks, status, timeZone, busy, failed, onOpen, o
     </div>
     <div className={styles.segments} role="group" aria-label="Filter check history">{filters.map(filter =>
       <button key={filter.label} type="button" aria-pressed={status === filter.value} disabled={busy} onClick={() => onShow(1, filter.value)}>{filter.label}</button>)}</div>
-    {!checks ? <p className={styles.empty}>{failed ? "Stock checks couldn’t be loaded. Try Refresh." : "Loading stock checks…"}</p>
+    {!checks ? failed ? <p className={styles.empty}>Stock checks couldn’t be loaded. Try Refresh.</p> : <HistoryRowsSkeleton />
       : !checks.items.length ? <p className={styles.empty}>{status ? "No checks with this status." : "No stock checks yet. Start one from the lists above."}</p>
-      : <ul className={styles.historyList}>{checks.items.map(check => <li key={check.id}>
+      : <ul data-handoff="" className={styles.historyList}>{checks.items.map(check => <li key={check.id}>
         <button type="button" disabled={busy} onClick={() => onOpen(check.id)}>
           <span className={styles.historyMain}><strong>{ingredientTitle(check)}</strong><span>{dateTime(check.submittedAt ?? check.createdAt, timeZone)} · {check.countedRows} of {check.rowCount} counted</span></span>
           <StatusBadge status={check.status} /><ChevronRight size={16} aria-hidden="true" />

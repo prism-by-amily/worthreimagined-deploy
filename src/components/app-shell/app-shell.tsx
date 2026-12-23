@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "@/components/ui/dialog";
+import { AccessContext } from "./access-context";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import type { ShellUser } from "./user-menu";
@@ -71,7 +72,7 @@ export function AppShell({ user, bootstrap, sidebarExpanded = false, children }:
       <Topbar user={user} bootstrap={bootstrap} mobileOpen={mobileOpen} onOpenNavigation={() => setMobileOpen(true)} onAddStock={() => setStockOpen(true)} onSelectLocation={selectLocation} selectionBusy={selecting || stockBusy || stockOpen} selectionError={selectionError} />
       <aside className="app-sidebar" aria-label="Workspace sidebar"><Sidebar access={access} expanded={expanded} drawerOpen={mobileOpen} onToggle={toggleSidebar} onOpenDrawer={() => setMobileOpen(true)} /></aside>
       <div className="app-workspace">
-        <main id="main" tabIndex={-1} className="app-main">{children}</main>
+        <main id="main" tabIndex={-1} className="app-main"><AccessContext value={access}>{children}</AccessContext></main>
         <footer className="app-footer"><span>Worth Reimagined</span><span>See potential. Create opportunity.</span></footer>
       </div>
       <Dialog id="mobile-sidebar" title="Your workspace" className="app-mobile-drawer" open={mobileOpen} onClose={() => setMobileOpen(false)}>
