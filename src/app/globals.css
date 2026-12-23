@@ -359,9 +359,11 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .app-workspace { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; border-radius: 16px; }
 .app-main { flex: 1; min-width: 0; width: 100%; padding: 18px 16px 48px; scroll-margin-top: 16px; }
 .app-main:focus { outline: none; }
-/* Headings and tabs stay still between a loading screen and its page. Everything below them eases in. */
-.app-main > :not(.app-page-heading, :has(.app-page-heading)),
-.app-main > :has(.app-page-heading) > :not(.app-page-heading, nav, dialog, :has(.app-page-heading)) { animation: app-arrive .36s cubic-bezier(.22, 1, .36, 1) backwards; }
+/* Skeleton handoff: headings, tabs and placeholders stay still, then real content fades up in the same place. */
+[data-handoff],
+.app-main > :not(.app-page-heading, [data-skeleton], :has(.app-page-heading)),
+.app-main > :has(.app-page-heading) > :not(.app-page-heading, nav, dialog, [data-skeleton], :has(.app-page-heading)) { animation: app-handoff .3s ease-out backwards; }
+@keyframes app-handoff { from { opacity: .3; } }
 @keyframes app-arrive { from { opacity: 0; transform: translateY(8px); } }
 .app-eyebrow { display: block; color: var(--muted-foreground); font-size: 11px; line-height: 1.5; letter-spacing: .14em; text-transform: uppercase; }
 .app-page-heading { margin-bottom: 32px; }
@@ -484,7 +486,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
   .app-shell, .app-shell *, .app-dialog, .app-dialog *, .app-dialog::backdrop { transition: none !important; scroll-behavior: auto !important; }
-  .app-main > *, .app-main > * > *, .app-popover, .app-nav-tooltip { animation: none !important; }
+  [data-handoff], .app-main > *, .app-main > * > *, .app-popover, .app-nav-tooltip { animation: none !important; }
 }
 
 .auth-text-button { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }

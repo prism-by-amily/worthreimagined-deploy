@@ -10,6 +10,7 @@ import { StockFrame } from "./shared";
 import { isIncrease } from "@/lib/stock/count-entry";
 import { StockCheck, type CheckAction, type Reasons } from "./stock-check";
 import { CheckFrequency, CheckHistory, OpenChecks, type HistoryStatus } from "./stock-check-list";
+import { CountTodaySkeleton } from "./stock-skeletons";
 import styles from "./stock.module.css";
 
 type Lists = { plan: CountPlan; open: CheckSummary[]; history: Paged<CheckSummary> };
@@ -100,6 +101,7 @@ export function ReconciliationWorkspace({ options: initial }: { options: Options
       : <>
         {error && <p className={styles.error} role="alert">{error}</p>}
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
+        {!lists && !error && <CountTodaySkeleton />}
         {lists && <CountToday plan={lists.plan} timeZone={options.timeZone} canWrite={options.canWrite} busy={busy} onStart={areaId => void startArea(areaId)} />}
         <OpenChecks checks={lists?.open ?? []} options={options} busy={busy} onOpen={id => void perform(() => load(id))} />
         {options.canWrite && <IngredientPicker initial={options} busy={busy} onStart={ids => void create(ids)} />}

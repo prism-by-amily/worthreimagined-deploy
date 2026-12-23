@@ -9,6 +9,7 @@ import { IngredientDrawer, type Selected } from "./ingredient-drawer";
 import { OutlookControls, OutlookTiles } from "./outlook-filters";
 import { OutlookList } from "./outlook-list";
 import { Pagination, StockFrame } from "./shared";
+import { OutlookRowsSkeleton } from "./stock-skeletons";
 import { useStockRefresh } from "./use-stock-refresh";
 import shared from "./stock.module.css";
 import styles from "./outlook.module.css";
@@ -59,8 +60,8 @@ export function ConsumptionWorkspace({ options }: { options: Options }) {
     <section className={styles.panel} aria-label="Ingredients">
       <OutlookControls query={query} category={category} sort={sort} categories={options.categories} onQuery={setQuery} onClearQuery={() => { setQuery(""); setApplied(""); setPage(1); }}
         onCategory={value => { setCategory(value); setPage(1); }} onSort={value => { setSort(value); setPage(1); }} />
-      <div aria-busy={waiting} className={styles.results}>
-        {!data ? <p className={styles.empty}>{failed ? "The stock outlook couldn’t be loaded." : "Loading ingredients…"}</p>
+      <div key={data ? "ready" : "loading"} data-handoff={data ? "" : undefined} aria-busy={waiting} className={styles.results}>
+        {!data ? failed ? <p className={styles.empty}>The stock outlook couldn’t be loaded.</p> : <OutlookRowsSkeleton label="Loading ingredients…" />
           : data.items.length ? <OutlookList items={data.items} grouped={sort === "urgent" && !status} categories={options.categories} asOf={data.asOf} timeZone={options.timeZone} onOpen={setSelected} />
           : filtered ? <div className={styles.empty}><strong>No ingredients match</strong><button type="button" className={styles.link} onClick={clear}>Clear filters</button></div>
           : <div className={styles.empty}><strong>No stock checks yet</strong><p>Count an ingredient to see how much is left and when it may run out.</p><Link href="/stock-reconciliation">Start a stock check</Link></div>}

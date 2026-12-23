@@ -1,0 +1,24 @@
+/* Placeholders in the shape of the page. Layout comes from each page's own styles, so nothing moves when content arrives. */
+.region{display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem;min-width:0}
+.bone{display:block;flex:none;max-width:100%;background:#e3ebe6;animation:breathe 1.6s ease-in-out infinite}
+.dark .bone{background:#ffffff26}
+.warm .bone{background:#e6e7da}
+.lines{display:grid;align-content:center;gap:.5rem;min-width:0}
+/* Real control styles give the size at every width; this only hides the control itself. */
+.control:disabled,span.control{border-color:transparent!important;background:#e3ebe6!important;color:transparent!important;opacity:1!important;cursor:default!important;box-shadow:none!important;animation:breathe 1.6s ease-in-out infinite}
+/* The role isn't known yet: real words give the size, but none of them can be read. */
+.pending{display:contents}
+.pending *{color:transparent!important}
+.pending :is(h1,h2,h1+p,nav a){width:fit-content;border-color:transparent!important;border-radius:10px;background:#e3ebe6!important;animation:breathe 1.6s ease-in-out infinite}
+.pending nav a{border-radius:99px!important}
+.tileButton:disabled{cursor:default!important}
+.inline{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem}
+.between{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.stack{display:grid;gap:1rem;min-width:0}
+.grow{flex:1;min-width:0}
+.table{overflow:hidden}
+.table>div{display:grid;grid-template-columns:1.4fr 1.1fr .7fr 1.1fr 1.4fr 1.2fr;gap:1.5rem;align-items:start;min-width:860px;padding:1rem .8rem;border-bottom:1px solid var(--border)}
+.listRow{display:flex;align-items:center;gap:.9rem;min-height:64px;padding:.7rem .5rem}
+.listRow+.listRow{border-top:1px solid var(--border)}
+@keyframes breathe{50%{opacity:.55}}
+@media(prefers-reduced-motion:reduce){.bone,.control,.pending *{animation:none!important}}

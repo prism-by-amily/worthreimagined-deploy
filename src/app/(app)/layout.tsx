@@ -6,11 +6,11 @@ import { currentUser } from "@/lib/organisations";
 import { homePath } from "@/lib/accounts/input";
 import { profileFor } from "@/lib/accounts/profile";
 import { AppShell } from "@/components/app-shell/app-shell";
-import { PrismLoadingScreen } from "@/components/prism-loader";
+import { AppShellSkeleton } from "@/components/app-shell/app-shell-skeleton";
 import { getInventoryBootstrap } from "@/lib/inventory/context";
 import { SIDEBAR_COOKIE } from "@/lib/app-navigation";
 
-async function AuthenticatedShell({ children }: { children: ReactNode }) {
+async function AuthenticatedShell({ sidebarExpanded, children }: { sidebarExpanded: boolean; children: ReactNode }) {
   await connection();
   const user = await currentUser();
   if (!user) redirect("/auth/sign-in");
@@ -22,11 +22,12 @@ async function AuthenticatedShell({ children }: { children: ReactNode }) {
   // A login a manager created starts with a temporary password; replace it first.
   if (profile.passwordChangeRequired) redirect("/change-password");
   const bootstrap = await getInventoryBootstrap(user.id);
-  const sidebarExpanded = (await cookies()).get(SIDEBAR_COOKIE)?.value === "expanded";
   // Pass display data only; never serialize credentials or the session object.
   return <AppShell user={{ name: user.name ?? null, email: user.email }} bootstrap={bootstrap} sidebarExpanded={sidebarExpanded}>{children}</AppShell>;
 }
 
-export default function AppLayout({ children }: { children: ReactNode }) {
-  return <Suspense fallback={<PrismLoadingScreen label="Opening your workspace…" />}><AuthenticatedShell>{children}</AuthenticatedShell></Suspense>;
+export default async function AppLayout({ children }: { children: ReactNode }) {
+  // Read first, so the placeholder menu has the same width as the real one.
+  const sidebarExpanded = (await cookies()).get(SIDEBAR_COOKIE)?.value === "expanded";
+  return <Suspense fallback={<AppShellSkeleton expanded={sidebarExpanded} />}><AuthenticatedShell sidebarExpanded={sidebarExpanded}>{children}</AuthenticatedShell></Suspense>;
 }

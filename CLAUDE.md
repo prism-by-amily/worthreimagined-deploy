@@ -91,7 +91,7 @@ export async function POST(request: Request) { return handle(async () => {
 1. If it has a new top-level prefix, add it to `publicRoutes` in `src/proxy.ts`. Otherwise signed-out clients get a login redirect instead of a JSON 401. "Public" there only means the handler does its own auth.
 2. Add it to `endpoints` in `tests/auth/verification.test.mjs`, which checks that unverified users get a 403 before any database access.
 
-New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigation.ts`. Give each entry an `area`, and call `guardPage(area)` at the top of the page.
+New pages go in `src/app/(app)`, with navigation entries in `src/lib/app-navigation.ts`. Give each entry an `area`, and call `guardPage(area)` at the top of the page. Add a `loading.tsx` with a skeleton built from the page's own layout classes (`src/components/skeleton`), and list it in `src/components/app-shell/app-shell-skeleton.tsx` so full page loads show it too. Lists fetched on the client show the same rows until data arrives, then fade in with `data-handoff`.
 
 ## Rules to preserve
 
