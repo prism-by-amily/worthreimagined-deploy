@@ -5,6 +5,7 @@ import { InventoryError } from "./errors";
 import { recordedProduct } from "./listing";
 import { uuid } from "./validation";
 import { batchActionPlans } from "@/lib/expiry/plan-summaries";
+import { canUse, locationAccess } from "@/lib/accounts/permissions";
 
 // QR access is based on the container's actual location, never the selected
 // location cookie. Filter membership and assignment before returning any data.
@@ -26,16 +27,24 @@ export async function getContainer(id: string) {
       batch: { select: {
         id: true, organisationId: true, restaurantLocationId: true, internalCode: true, manufacturerBatchNumber: true, productSnapshot: true,
         dateType: true, printedExpiryDate: true,
-        receipt: { select: { location: { select: { name: true, timeZone: true, organisation: { select: { name: true } } } } } },
+        receipt: { select: { location: { select: {
+          name: true, timeZone: true,
+          organisation: { select: { name: true, memberships: { where: { userId: user.id }, select: { role: true } } } },
+          assignments: { where: { userId: user.id }, select: { role: true } },
+        } } } },
       } },
     },
   });
-  if (!container) throw new InventoryError(404, "Container not found.");
-  const { plans } = await batchActionPlans({ organisationId: container.batch.organisationId, locationId: container.batch.restaurantLocationId }, [container.batch.id]);
+  const location = container?.batch.receipt.location;
+  const access = location ? locationAccess(location.organisation.memberships[0]?.role, location.assignments[0]?.role) : null;
+  if (!container || !access) throw new InventoryError(404, "Container not found.");
+  // Staff see what keeps food safe (dates, state, storage) but not amounts, so counts stay blind.
+  const manager = canUse(access, "inventory");
+  const action = manager ? (await batchActionPlans({ organisationId: container.batch.organisationId, locationId: container.batch.restaurantLocationId }, [container.batch.id])).plans.get(container.batch.id) ?? null : null;
   return {
-    action: plans.get(container.batch.id) ?? null, timeZone: container.batch.receipt.location.timeZone,
+    action, timeZone: container.batch.receipt.location.timeZone,
     id: container.id, serial: container.serial, state: container.state, disposition: container.disposition,
-    remainingQuantity: container.remainingQuantity.toString(), unit: container.unit, storage: container.storage?.name ?? null,
+    remainingQuantity: manager ? container.remainingQuantity.toString() : null, unit: container.unit, storage: container.storage?.name ?? null,
     batchId: container.batch.id, batchCode: container.batch.internalCode,
     manufacturerBatchNumber: container.batch.manufacturerBatchNumber,
     productName: recordedProduct(container.batch.productSnapshot).name ?? "Product name not recorded",

@@ -20,7 +20,7 @@ export async function stockTransaction<T>(context: InventoryContext, expectedLoc
       return await getDb().$transaction(async tx => {
         const fresh = await locationContext(context.userId, context.locationId, tx);
         if (fresh.organisationId !== context.organisationId) throw new InventoryError(409, "The organisation changed.");
-        if (access === "manage" && !fresh.canManage) throw new InventoryError(403, "Only an owner or admin can approve stock checks or manage corrections.");
+        if (access === "manage" && !fresh.canManage) throw new InventoryError(403, "Only a manager can approve stock checks or manage corrections.");
         if (access === "write" && !fresh.canRegisterStock) throw new InventoryError(403, "You need stock registration permission to record stock changes or counts.");
         return run(tx, fresh);
       }, { isolationLevel: "Serializable", timeout: 30000, maxWait: 5000 });

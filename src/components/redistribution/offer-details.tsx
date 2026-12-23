@@ -24,7 +24,7 @@ const verdicts: Record<Exclude<OfferStatus, "PLANNED">, { title: string; text: s
 export function OfferDetails({ row, listing, pending, error, onChange }: { row: OfferView; listing: OfferListing; pending: boolean; error: string; onChange: (action: "cancel" | "delete" | "restore") => void }) {
   const [confirming, setConfirming] = useState(false);
   const { stock } = row, { timeZone, canManage } = listing, plan = row.source === "plan";
-  const verdict = row.status === "PLANNED" ? { title: stock.blocked ? "Can’t be offered yet" : "Waiting for an offer", text: stock.blocked ?? "An owner or admin can create the offer.", tone: stock.blocked ? "warn" : "quiet" } : verdicts[row.status];
+  const verdict = row.status === "PLANNED" ? { title: stock.blocked ? "Can’t be offered yet" : "Waiting for an offer", text: stock.blocked ?? "A manager can create the offer.", tone: stock.blocked ? "warn" : "quiet" } : verdicts[row.status];
   const when = row.collectionStart && row.collectionEnd ? collectionWindow(row.collectionStart, row.collectionEnd, timeZone) : null;
   return <div className={outlook.details}>
     <div className={styles.who}><span className={outlook.art}><IngredientIllustration name={stock.name} /></span><div><h3>{stock.name}</h3><p>{[stock.brand, `Batch ${stock.batchLabel}`].filter(Boolean).join(" · ")}</p></div></div>

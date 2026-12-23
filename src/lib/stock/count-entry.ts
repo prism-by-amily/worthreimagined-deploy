@@ -18,22 +18,27 @@ export function validPhysicalCount(value: string | undefined, item: CountReferen
     (!item.container || quantity.lte(item.container.initialQuantity));
 }
 
+/** Never true in a blind count: without the recorded amount there is nothing to compare. */
 export function isIncrease(value: string | undefined, item: CountReference) {
-  return validPhysicalCount(value, item) && new Decimal(value!).gt(item.expectedQuantity);
+  return item.expectedQuantity !== null && validPhysicalCount(value, item) && new Decimal(value!).gt(item.expectedQuantity);
 }
 
+/** A container's full size, else the recorded amount; null for loose stock in a blind count. */
 export function countReference(item: CountReference) {
   return item.container?.initialQuantity ?? item.expectedQuantity;
 }
 
 export function countFractions(item: CountReference) {
-  const reference = new Decimal(countReference(item));
-  if (reference.lte(0) || item.unit === "EACH") return [];
+  const known = countReference(item);
+  if (known === null || item.unit === "EACH") return [];
+  const reference = new Decimal(known);
+  if (reference.lte(0)) return [];
   return [{ label: "¼", fraction: "0.25" }, { label: "½", fraction: "0.5" }, { label: "¾", fraction: "0.75" },
     ...(item.container ? [{ label: "Full", fraction: "1" }] : [])]
     .map(choice => ({ ...choice, quantity: reference.mul(choice.fraction).toDecimalPlaces(6, Decimal.ROUND_DOWN).toFixed() }))
     // An opened container cannot refill, so never offer more than it is recorded to hold.
-    .filter(choice => new Decimal(choice.quantity).gt(0) && new Decimal(choice.quantity).lte(item.expectedQuantity));
+    // Blind counts offer every fraction, so the choices don't hint at the recorded amount.
+    .filter(choice => new Decimal(choice.quantity).gt(0) && (item.expectedQuantity === null || new Decimal(choice.quantity).lte(item.expectedQuantity)));
 }
 
 export function countUnits(unit: string) {
@@ -41,7 +46,9 @@ export function countUnits(unit: string) {
 }
 
 export function defaultCountUnit(item: CountReference) {
-  return new Decimal(countReference(item)).gte(1000) ? item.unit === "G" ? "KG" : item.unit === "ML" ? "L" : item.unit : item.unit;
+  const reference = countReference(item);
+  // Without a reference (loose stock, counted blind) start in kilograms or litres, as kitchen scales and jugs read.
+  return reference === null || new Decimal(reference).gte(1000) ? item.unit === "G" ? "KG" : item.unit === "ML" ? "L" : item.unit : item.unit;
 }
 
 // Keep incomplete input intact while typing. Validation happens in base units,
@@ -57,7 +64,7 @@ export function convertCount(value: string, baseUnit: string, displayUnit: strin
 export function confirmEmptyCounts(items: CountItem[], counts: Record<string, string>) {
   const next = { ...counts };
   for (const item of items) {
-    if (new Decimal(item.expectedQuantity).isZero() && !(counts[item.id] ?? "").trim()) next[item.id] = "0";
+    if (item.recordedEmpty && !(counts[item.id] ?? "").trim()) next[item.id] = "0";
   }
   return next;
 }

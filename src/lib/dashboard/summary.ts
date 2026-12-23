@@ -15,7 +15,7 @@ export async function getDashboardSummary(): Promise<Dashboard | null> {
   if (!(await verifiedUser())) return null;
 
   try {
-    const context = await activeContext();
+    const context = await activeContext("dashboard");
     const generatedAt = new Date();
     const [{ summary, horizon }, kitchen, attention] = await Promise.all([
       inventoryOverview(context),

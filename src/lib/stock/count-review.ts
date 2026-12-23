@@ -3,14 +3,15 @@ import { validPhysicalCount } from "./count-entry";
 import type { CountItem } from "./views";
 
 export type CountLine = { item: CountItem; value: string; counted: boolean; difference: string | null };
+/** In a blind count `recorded` and every `difference` are null. */
 export type CountGroup = {
   key: string; name: string; unit: string; lines: CountLine[]; counted: number;
-  recorded: string; left: string | null; difference: string | null;
+  recorded: string | null; left: string | null; difference: string | null;
 };
 
 export function countLine(item: CountItem, value = ""): CountLine {
   const counted = validPhysicalCount(value, item);
-  return { item, value, counted, difference: counted ? new Decimal(value).minus(item.expectedQuantity).toFixed() : null };
+  return { item, value, counted, difference: counted && item.expectedQuantity !== null ? new Decimal(value).minus(item.expectedQuantity).toFixed() : null };
 }
 
 // Deadlines are exclusive cutoffs: a printed date ends at the next local
@@ -39,18 +40,21 @@ export function groupCounts(items: CountItem[], counts: Record<string, string>):
   return [...groups].map(([key, members]) => {
     const lines = members.sort(compareItems).map(item => countLine(item, counts[item.id]));
     const counted = lines.filter(line => line.counted).length;
-    const recorded = lines.reduce((sum, line) => sum.plus(line.item.expectedQuantity), new Decimal(0));
+    const blind = lines.some(line => line.item.expectedQuantity === null);
+    const recorded = blind ? null : lines.reduce((sum, line) => sum.plus(line.item.expectedQuantity!), new Decimal(0));
     const left = counted === lines.length ? lines.reduce((sum, line) => sum.plus(line.value), new Decimal(0)) : null;
-    return { key, name: members[0].batch.product.name, unit: members[0].unit, lines, counted, recorded: recorded.toFixed(), left: left?.toFixed() ?? null, difference: left?.minus(recorded).toFixed() ?? null };
+    return { key, name: members[0].batch.product.name, unit: members[0].unit, lines, counted, recorded: recorded?.toFixed() ?? null, left: left?.toFixed() ?? null, difference: left && recorded ? left.minus(recorded).toFixed() : null };
   }).sort((a, b) => a.name.localeCompare(b.name, "en-GB", { sensitivity: "base", numeric: true }) || a.key.localeCompare(b.key));
 }
 
+/** Blind counts only total what is counted; same/lower/higher stay zero. */
 export function countTotals(items: CountItem[], counts: Record<string, string>) {
-  const totals = { total: items.length, counted: 0, same: 0, lower: 0, higher: 0 };
+  const totals = { total: items.length, counted: 0, same: 0, lower: 0, higher: 0, blind: items.some(item => item.expectedQuantity === null) };
   for (const item of items) {
-    const { difference } = countLine(item, counts[item.id]);
-    if (difference === null) continue;
+    const { counted, difference } = countLine(item, counts[item.id]);
+    if (!counted) continue;
     totals.counted++;
+    if (difference === null) continue;
     const sign = new Decimal(difference);
     totals[sign.isZero() ? "same" : sign.lt(0) ? "lower" : "higher"]++;
   }

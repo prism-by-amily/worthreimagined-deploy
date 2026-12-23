@@ -41,7 +41,7 @@ export function CollectionAddress({ locationId, address, canManage }: { location
 
   if (!address) return <section className={`${styles.address} ${styles.addressMissing}`} aria-label="Collection address">
     <TriangleAlert size={18} aria-hidden="true" />
-    <p><strong>Charities and individuals can’t see your offers yet.</strong> {canManage ? "Add the address they collect from." : "Ask an owner or admin to add a collection address."}</p>
+    <p><strong>Charities and individuals can’t see your offers yet.</strong> {canManage ? "Add the address they collect from." : "Ask a manager to add a collection address."}</p>
     {canManage && <Button type="button" onClick={() => setEditing(true)}>Add address</Button>}
   </section>;
 

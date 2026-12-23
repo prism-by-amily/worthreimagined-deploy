@@ -6,6 +6,7 @@ import { getDb } from "@/lib/db";
 import { currentUser } from "@/lib/organisations";
 import { InventoryError } from "@/lib/inventory/errors";
 import { claimOrganisationAccount } from "./guard";
+import { locationAccess } from "./permissions";
 import { homePath, type AccountSetup, type CollectionAddress } from "./input";
 
 export type AccountProfileView = Prisma.AccountProfileGetPayload<object>;
@@ -37,7 +38,7 @@ function conflict(error: unknown) {
   return (error instanceof Prisma.PrismaClientKnownRequestError && ["P2034", "P2002"].includes(error.code)) ||
     (error instanceof Error && error.cause !== null && typeof error.cause === "object" && "originalCode" in error.cause && error.cause.originalCode === "40001");
 }
-async function serializable<T>(run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export async function serializable<T>(run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try { return await getDb().$transaction(run, { isolationLevel: "Serializable" }); }
     catch (error) { if (conflict(error) && attempt < 4) continue; throw error; }
@@ -82,16 +83,16 @@ export async function setUpAccount(userId: string, setup: AccountSetup): Promise
   });
 }
 
-/** Owners and admins set where charities and individuals collect from. Inaccessible restaurants are 404. */
+/** Managers set where charities and individuals collect from. Inaccessible restaurants are 404. */
 export async function updateCollectionAddress(userId: string, locationId: string, address: CollectionAddress) {
   return serializable(async (tx) => {
     const location = await tx.restaurantLocation.findFirst({
       where: { id: locationId, archivedAt: null, organisation: { memberships: { some: { userId } } } },
-      select: { id: true, organisationId: true, organisation: { select: { memberships: { where: { userId }, select: { role: true } } } }, assignments: { where: { userId }, select: { userId: true } } },
+      select: { id: true, organisationId: true, organisation: { select: { memberships: { where: { userId }, select: { role: true } } } }, assignments: { where: { userId }, select: { role: true } } },
     });
-    const role = location?.organisation.memberships[0]?.role;
-    if (!location || (role !== "OWNER" && role !== "ADMIN" && !location.assignments.length)) throw new InventoryError(404, "Restaurant location not found.");
-    if (role !== "OWNER" && role !== "ADMIN") throw new InventoryError(403, "Only an owner or admin can change the collection address.");
+    const access = location ? locationAccess(location.organisation.memberships[0]?.role, location.assignments[0]?.role) : null;
+    if (!location || !access) throw new InventoryError(404, "Restaurant location not found.");
+    if (access !== "MANAGER") throw new InventoryError(403, "Only a manager can change the collection address.");
     return tx.restaurantLocation.update({ where: { id: location.id }, data: addressData(address), select: { id: true, addressLine1: true, addressLine2: true, town: true, postcode: true, collectionPhone: true } });
   });
 }

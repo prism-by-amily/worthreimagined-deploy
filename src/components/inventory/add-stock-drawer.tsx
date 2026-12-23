@@ -14,7 +14,7 @@ export function AddStockDrawer({ open, onClose, bootstrap, resetKey, onDirtyChan
   return <Dialog id="add-stock" title="Add stock" className={styles.drawer} open={open} onClose={onClose}>
     {!bootstrap.available || !bootstrap.locations.length ? <LocationSetup bootstrap={bootstrap} />
       : !location ? <div className={styles.setup}><p className={styles.notice}>Choose a restaurant in the header before registering stock.</p><p className={styles.hint}>Close this drawer to select a location. Only restaurants you can access are listed.</p></div>
-      : !location.canRegisterStock ? <div className={styles.setup}><p className={styles.notice}>You can view {location.name}, but stock registration requires permission from an owner or admin.</p></div>
+      : !location.canRegisterStock ? <div className={styles.setup}><p className={styles.notice}>You can view {location.name}, but stock registration requires permission from a manager.</p></div>
       : <><p className={styles.intro}><span className={styles.locationName}>{location.name}</span>{location.organisationName} · {location.timeZone}</p>
         <StockEntryMethods key={`${location.id}-${resetKey}`} location={location} onDirtyChange={onDirtyChange} onBusyChange={onBusyChange} onViewInventory={onClose} />
       </>}

@@ -4,6 +4,6 @@ import { getBatch } from "@/lib/inventory/queries";
 import { uuid } from "@/lib/inventory/validation";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) { return handle(async () => {
-  const context = await activeContext();
+  const context = await activeContext("inventory");
   return json(await getBatch(context, uuid((await params).id, "batch"), request));
 }); }

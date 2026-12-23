@@ -7,7 +7,7 @@ import { InventoryError } from "./errors";
 import { normaliseName, unitInfo } from "./quantities";
 
 export async function createProduct(tx:Prisma.TransactionClient,context:InventoryContext,draft:ProductDraft) {
-  if(!context.canManage && (draft.openingRuleVerification === "VERIFIED" || draft.allergenVerification === "VERIFIED" || draft.minimumDeliveryTemperature!==null || draft.maximumDeliveryTemperature!==null)) throw new InventoryError(403,"An owner or admin must verify safety information and delivery limits.");
+  if(!context.canManage && (draft.openingRuleVerification === "VERIFIED" || draft.allergenVerification === "VERIFIED" || draft.minimumDeliveryTemperature!==null || draft.maximumDeliveryTemperature!==null)) throw new InventoryError(403,"A manager must verify safety information and delivery limits.");
   let categoryId=draft.categoryId;
   if(categoryId && !(await tx.productCategory.findFirst({where:{id:categoryId,organisationId:context.organisationId,archivedAt:null}}))) throw new InventoryError(404,"Category not found.");
   if(draft.categoryName){ const normalisedName=normaliseName(draft.categoryName); const category=await tx.productCategory.upsert({where:{organisationId_normalisedName:{organisationId:context.organisationId,normalisedName}},create:{organisationId:context.organisationId,name:draft.categoryName,normalisedName},update:{}}); if(category.archivedAt) throw new InventoryError(422,"That category has been archived."); categoryId=category.id; }

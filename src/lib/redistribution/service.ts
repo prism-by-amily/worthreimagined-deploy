@@ -91,7 +91,7 @@ function stockView(plan: PlanRecord, fact: Fact, at: string, timeZone: string): 
 async function freshContext(context: InventoryContext, tx: Prisma.TransactionClient, write = false) {
   const fresh = await locationContext(context.userId, context.locationId, tx);
   if (fresh.organisationId !== context.organisationId) throw new InventoryError(409, "The restaurant changed. Reload this page.");
-  if (write && !fresh.canManage) throw new InventoryError(403, "Only an owner or admin can manage redistribution offers.");
+  if (write && !fresh.canManage) throw new InventoryError(403, "Only a manager can manage redistribution offers.");
   return fresh;
 }
 

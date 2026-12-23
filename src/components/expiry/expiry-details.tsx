@@ -96,7 +96,7 @@ function Plan({ item, listing, give }: { item: ExpiryItem; listing: ExpiryListin
     {!latest ? error ? <button type="button" className={outlook.link} onClick={() => { setError(""); setAttempt(value => value + 1); }}>Try again</button> : <p role="status" className={styles.fine}>Loading the latest plan…</p> : <>
       {plan && <div className={styles.current} data-closed={closedAction(plan.status)}><ClipboardList size={16} aria-hidden="true" /><div><strong>{actionLabel(plan.kind)} · {actionStatusLabel(plan.status)}</strong><p>{stockQuantity(plan.quantity, item.unit)}, {closedAction(plan.status) ? `updated ${stockDate(plan.updatedAt, timeZone, true)}` : `due ${stockDate(plan.dueAt, timeZone, true)}`}</p>{!canManage && <p>{plan.notes}</p>}{plan.kind === "REDISTRIBUTE" && <Link href="/redistribution">Open redistribution</Link>}</div></div>}
       {canManage ? <ActionForm key={plan?.revision ?? 0} item={item} plan={plan} give={suggestion} timeZone={timeZone} pending={pending} onSubmit={save} />
-        : !plan && <p className={styles.fine}>No plan has been recorded. An owner or admin can add one.</p>}
+        : !plan && <p className={styles.fine}>No plan has been recorded. A manager can add one.</p>}
     </>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     {message && <p className={styles.saved} role="status">{message}</p>}

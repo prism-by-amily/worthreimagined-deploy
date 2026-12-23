@@ -112,7 +112,8 @@ async function main(){
   assert.equal((await owner.request("/api/stock-registrations","POST",receipt([batch({product:{id:b.productId}})]),randomUUID())).status,404);
   await pool.query('INSERT INTO memberships(organisation_id,user_id,role) VALUES($1,$2,\'MEMBER\')',[a.organisationId,accounts[2]]);
   assert.equal((await member.request("/api/active-location","PUT",{locationId:a.locationId})).status,404);
-  await ok(owner,`/api/restaurant-locations/${a.locationId}/members`,"PUT",{userId:accounts[2],canRegisterStock:true});
+  // Staff at restaurant A: deliveries, counts and waste only.
+  await pool.query('INSERT INTO location_memberships(organisation_id,restaurant_location_id,user_id,role) VALUES($1,$2,$3,\'STAFF\')',[a.organisationId,a.locationId,accounts[2]]);
   await ok(member,"/api/active-location","PUT",{locationId:a.locationId});
   await ok(member,"/api/stock-registrations","POST",receipt(),randomUUID());
   const secondLocation=await ok(owner,"/api/restaurant-locations","POST",{organisationId:a.organisationId,name:"Unassigned restaurant"});
@@ -171,7 +172,7 @@ async function main(){
   // A member of the organisation without the location assignment cannot scan.
   await pool.query('DELETE FROM location_memberships WHERE restaurant_location_id=$1 AND user_id=$2',[a.locationId,accounts[2]]);
   assert.equal((await member.request(`/api/inventory/containers/${carton.id}`)).status,404);notFoundPage(await member.request(scanPath));
-  await ok(owner,`/api/restaurant-locations/${a.locationId}/members`,"PUT",{userId:accounts[2],canRegisterStock:true});
+  await pool.query('INSERT INTO location_memberships(organisation_id,restaurant_location_id,user_id,role) VALUES($1,$2,$3,\'STAFF\')',[a.organisationId,a.locationId,accounts[2]]);
   // A fresh authenticated phone has no active-location cookie.
   const freshPhone=await owner.request(scanPath,"GET",undefined,undefined,base,true);assert.equal(freshPhone.status,200);assert(freshPhone.raw.includes(carton.serial));
   await pool.query('UPDATE restaurant_locations SET archived_at=now() WHERE id=$1',[a.locationId]);
@@ -179,12 +180,12 @@ async function main(){
   await pool.query('UPDATE restaurant_locations SET archived_at=NULL WHERE id=$1',[a.locationId]);
   console.log(`PASS container QR labels: ${labelConfig.url ? "20 and 101 decoded QRs, stable reprints" : "unconfigured origin blocks printing"}, snapshot names, dates, no stock mutation, tenant/location isolation, revoked assignments and archived locations`);
   assert.equal((await member.request("/api/active-location","PUT",{locationId:secondLocation.location.id})).status,404);
-  assert.equal((await member.request(`/api/restaurant-locations/${a.locationId}/members`,"PUT",{userId:accounts[2],canRegisterStock:true})).status,403);
-  await ok(owner,`/api/restaurant-locations/${a.locationId}/members`,"PUT",{userId:accounts[2],canRegisterStock:false});
-  assert.equal((await member.request("/api/stock-registrations","POST",receipt(),randomUUID())).status,403);
-  const readOnlyInventory=await member.request("/inventory");assert.equal(readOnlyInventory.status,200);assert(readOnlyInventory.raw.includes("Orange juice A"));
+  // Staff can't manage the team, see stock levels or open the dashboard data.
+  assert.equal((await member.request("/api/team","POST",{expectedLocationId:a.locationId,name:"Forged",email:`forged-${runId}@example.com`,password:"forged-password",role:"STAFF"})).status,404);
+  assert.equal((await member.request("/api/inventory/overview")).status,404);
+  const staffInventory=await member.request("/inventory");assert.equal(staffInventory.status,200);assert(staffInventory.raw.includes("Register a delivery"));assert(!staffInventory.raw.includes("Orange juice A"));
   assert.equal((await owner.request("/api/stock-registrations","POST",receipt(),randomUUID(),"https://untrusted.example")).status,403);
-  console.log("PASS cross-tenant access, assigned-location permissions, revoked writes and origin checks");
+  console.log("PASS cross-tenant access, assigned-location permissions, staff limits and origin checks");
   await register(receipt([batch({cost:null})]));
   const overview=await ok(owner,"/api/inventory/overview");assert.equal(overview.summary.inventoryValue.value.complete,false);assert(overview.summary.inventoryValue.value.unknownCostBatchCount>0);assert(overview.summary.urgentExpiries.value<=overview.summary.expiringSoon.value);assert.equal(overview.summary.stockAtRisk.state,"unavailable");assert.equal(overview.summary.predictedSurplus.state,"unavailable");
   const dashboard=await owner.request("/dashboard");assert.equal(dashboard.status,200);assert(dashboard.raw.includes("Known costs only"));assert(!dashboard.raw.includes("fixture-organisation"));
@@ -197,7 +198,7 @@ async function main(){
   const fetchedRule=await ok(owner,`/api/products/${a.productId}/opening-rule`);assert.deepEqual(fetchedRule.rule,savedRule.rule);
   const verification=(await pool.query('SELECT opening_rule_verified_by,safety_evidence,storage_type FROM products WHERE id=$1',[a.productId])).rows[0];assert.equal(verification.opening_rule_verified_by,accounts[0]);assert.equal(verification.safety_evidence,null);assert.equal(verification.storage_type,"AMBIENT");
   assert.deepEqual((await pool.query('SELECT product_snapshot FROM inventory_batches WHERE id=$1',[first.batchIds[0]])).rows[0].product_snapshot,snapshotBefore);
-  assert.equal((await member.request(`/api/products/${a.productId}/opening-rule`,"PATCH",rule)).status,403);
+  assert.equal((await member.request(`/api/products/${a.productId}/opening-rule`,"PATCH",rule)).status,404);
   assert.equal((await outsider.request(`/api/products/${a.productId}/opening-rule`)).status,404);
   assert.equal((await outsider.request(`/api/products/${a.productId}/opening-rule`,"PATCH",rule)).status,404);
   assert.equal((await client().request(`/api/products/${a.productId}/opening-rule`)).status,401);
@@ -228,7 +229,7 @@ async function main(){
   assert.equal((await owner.request("/api/stock-imports","POST",{...csvCommit,reviewToken:"wrong"})).status,409);
   const invalidCsv=await ok(owner,"/api/stock-imports","POST",{...csvBody,defaults:{...csvBody.defaults,storageLocationId:b.storageId}});assert.equal(invalidCsv.preview.errors.length,2);
   assert.equal((await owner.request("/api/stock-imports","POST",{...csvBody,expectedLocationId:b.locationId})).status,409);
-  assert.equal((await member.request("/api/stock-imports","POST",csvBody)).status,403);
+  assert.equal((await member.request("/api/stock-imports","POST",csvBody)).status,200,"staff can check a supplier's CSV delivery");
   assert.equal((await client().request("/api/stock-imports","POST",csvBody)).status,401);
   assert.equal((await owner.request("/api/stock-imports","POST",csvBody,undefined,"https://untrusted.example")).status,403);
   assert.deepEqual(await snapshot(),csvBefore);

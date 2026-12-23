@@ -21,7 +21,7 @@ export async function storageLocations(context:InventoryContext) {
   return getDb().storageLocation.findMany({where:{organisationId:context.organisationId,restaurantLocationId:context.locationId,archivedAt:null},select:{id:true,name:true,type:true,quarantine:true},orderBy:{name:"asc"}});
 }
 export async function createStorage(context:InventoryContext,input:unknown) {
-  if(!context.canManage) throw new InventoryError(403,"Only an owner or admin can create storage locations.");
+  if(!context.canManage) throw new InventoryError(403,"Only a manager can create storage locations.");
   const v=object(input,["name","type","quarantine"]);
   if(v.quarantine!==undefined && typeof v.quarantine!=="boolean") throw new InventoryError(422,"Check quarantine storage.");
   return getDb().storageLocation.create({data:{organisationId:context.organisationId,restaurantLocationId:context.locationId,name:text(v.name,"storage name",100,true)!,type:choice(v.type,["AMBIENT","CHILLED","FROZEN"] as const,"storage type"),quarantine:v.quarantine === true}});

@@ -49,6 +49,9 @@ export function StockCheck({ check, options, busy, error, notice, onChange, onCl
   const totals = countTotals(check.items, counts);
   const remaining = totals.total - totals.counted;
   const unexplained = check.items.filter(item => isIncrease(counts[item.id], item) && !reasons[item.id]).length;
+  // Staff count blind, so the manager approving explains any higher counts.
+  const approving = check.status === "SUBMITTED" && options.canManage;
+  const toExplain = approving ? check.items.filter(item => item.actualQuantity !== null && isIncrease(item.actualQuantity, item) && !reasons[item.id]).length : 0;
   const groups = groupCounts(check.items, counts);
   const visible = groups.map(group => ({ ...group, shown: group.lines.filter(({ item }) => {
     const day = expiryDay(item.effectiveDeadlineAt, options.timeZone);
@@ -57,7 +60,7 @@ export function StockCheck({ check, options, busy, error, notice, onChange, onCl
       item.batch.product.name.toLowerCase().includes(search.trim().toLowerCase());
   }) })).filter(group => group.shown.length);
   const shownItems = visible.flatMap(group => group.shown.map(line => line.item));
-  const emptyRows = shownItems.filter(item => Number(item.expectedQuantity) === 0 && !(counts[item.id] ?? "").trim());
+  const emptyRows = shownItems.filter(item => item.recordedEmpty && !(counts[item.id] ?? "").trim());
   const filtered = show.mode !== "all" || !!(search || category || storage || expiry);
   const step = check.status === "DRAFT" ? 0 : check.status === "SUBMITTED" ? 1 : 3;
 
@@ -133,7 +136,7 @@ export function StockCheck({ check, options, busy, error, notice, onChange, onCl
           <div className={styles.segments} role="group" aria-label="Show rows">
             <button type="button" aria-pressed={show.mode === "all"} onClick={() => setShow(everything)}>All <span>{totals.total}</span></button>
             <button type="button" aria-pressed={show.mode === "todo"} onClick={() => filterBy("todo")}>To count <span>{remaining}</span></button>
-            <button type="button" aria-pressed={show.mode === "changed"} onClick={() => filterBy("changed")}>Different <span>{totals.lower + totals.higher}</span></button>
+            {!totals.blind && <button type="button" aria-pressed={show.mode === "changed"} onClick={() => filterBy("changed")}>Different <span>{totals.lower + totals.higher}</span></button>}
           </div>
           <label className={styles.search}><Search size={16} aria-hidden="true" /><input type="search" aria-label="Find an ingredient" placeholder="Find an ingredient" value={search} onChange={event => setSearch(event.target.value)} /></label>
         </div>
@@ -145,7 +148,9 @@ export function StockCheck({ check, options, busy, error, notice, onChange, onCl
           </div>
         </details>
         <details className={styles.more}><summary>Counting tips</summary>
-          <ul><li>Available and quarantined stock are counted separately.</li><li>Fractions of a container use its full size. For loose stock, they use the recorded amount.</li><li>Waste you’ve already recorded is deducted from the recorded amount.</li><li>If stock is delivered or moved while you count, this check can’t be submitted. Cancel it and start again.</li></ul>
+          {totals.blind
+            ? <ul><li>Available and quarantined stock are counted separately.</li><li>Count what you see. A manager compares it with the records.</li><li>Fractions of a container use its full size.</li><li>If stock is delivered or moved while you count, this check can’t be submitted. Cancel it and start again.</li></ul>
+            : <ul><li>Available and quarantined stock are counted separately.</li><li>Fractions of a container use its full size. For loose stock, they use the recorded amount.</li><li>Waste you’ve already recorded is deducted from the recorded amount.</li><li>If stock is delivered or moved while you count, this check can’t be submitted. Cancel it and start again.</li></ul>}
         </details>
       </section>
       {(emptyRows.length > 0 || emptyUndo.length > 0) && <div className={styles.emptyRows}>
@@ -154,7 +159,7 @@ export function StockCheck({ check, options, busy, error, notice, onChange, onCl
       </div>}
       {visible.map(group => <details key={group.key} open className={styles.group}>
         <summary><h3>{group.name}</h3>
-          <span className={styles.groupFacts}>{group.left === null ? `${amount(group.recorded, group.unit)} recorded` : <>{amount(group.left, group.unit)} left<b>{signedAmount(group.difference!, group.unit)}</b></>}</span>
+          <span className={styles.groupFacts}>{group.left === null ? group.recorded === null ? null : `${amount(group.recorded, group.unit)} recorded` : <>{amount(group.left, group.unit)} left{group.difference !== null && <b>{signedAmount(group.difference, group.unit)}</b>}</>}</span>
           <span className={styles.groupCount} data-done={group.counted === group.lines.length}>{group.counted === group.lines.length && <Check size={13} aria-hidden="true" />}{group.counted} of {group.lines.length} counted</span>
         </summary>
         <div className={styles.cards}>{group.shown.map(({ item }) => <div key={`${check.revision}/${item.id}`} id={`count-${item.id}`}>
@@ -162,7 +167,7 @@ export function StockCheck({ check, options, busy, error, notice, onChange, onCl
         </div>)}</div>
       </details>)}
       {!visible.length && <div className={styles.empty}><p>{show.mode === "todo" && !remaining ? "Everything is counted." : "No rows match."}</p>{filtered && <button type="button" className={styles.quiet} onClick={clearFilters}>Show all rows</button>}</div>}
-    </> : <CountReview groups={groups} timeZone={options.timeZone} />}
+    </> : <CountReview groups={groups} timeZone={options.timeZone} reasons={reasons} onReason={approving && !busy ? (id, reason) => setReasons(current => ({ ...current, [id]: reason })) : undefined} />}
 
     {(counting || check.notes) && <section className={shared.panel}>{counting
       ? <label className={shared.field}>Notes for the manager (optional)<textarea rows={2} value={notes} onChange={event => setNotes(event.target.value)} maxLength={1000} disabled={!editable} /></label>
@@ -179,13 +184,13 @@ export function StockCheck({ check, options, busy, error, notice, onChange, onCl
           <strong>{remaining ? `${totals.counted} of ${totals.total} counted` : unexplained ? `${unexplained} higher than recorded` : "Everything counted"}</strong>
           <progress value={totals.counted} max={totals.total} aria-label="Rows counted" />
           <span role="status">{busy ? "Saving…" : dirty ? "Unsaved changes" : notice || "No unsaved changes"}</span>
-        </div> : <p>{options.canManage ? "Check the differences before approving." : "Waiting for an owner or admin to approve."}</p>}
+        </div> : <p>{!options.canManage ? "Waiting for a manager to approve." : toExplain ? `Say why ${toExplain === 1 ? "1 count is" : `${toExplain} counts are`} higher than recorded before approving.` : "Check the differences before approving."}</p>}
         <div className={styles.dockActions}>
           {counting && <button type="button" className={`${shared.button} ${shared.secondary}`} disabled={busy || !dirty} onClick={() => void onChange("SAVE", counts, reasons, notes)}>Save draft</button>}
           {counting && (remaining || unexplained
             ? <button type="button" className={shared.button} disabled={busy} onClick={goToNext}>{remaining ? "Next to count" : "Check higher amount"}<ArrowDown size={16} aria-hidden="true" /></button>
             : <button type="button" className={shared.button} disabled={busy} onClick={() => setConfirming("SUBMIT")}>Submit counts</button>)}
-          {check.status === "SUBMITTED" && options.canManage && <button type="button" className={shared.button} disabled={busy} onClick={() => setConfirming("APPROVE")}>Approve</button>}
+          {approving && <button type="button" className={shared.button} disabled={busy || toExplain > 0} onClick={() => setConfirming("APPROVE")}>Approve</button>}
         </div>
       </div>}
     </div>
