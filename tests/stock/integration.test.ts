@@ -12,7 +12,7 @@ import { parseRegistration } from "@/lib/inventory/validation";
 import { parseCreate, parseMovement, parseReconciliation } from "@/lib/stock/domain";
 import { recordMovement } from "@/lib/stock/movements";
 import { changeReconciliation, createReconciliation, getReconciliation } from "@/lib/stock/reconciliations";
-import { balances, consumptionHistory, countPlan, movementHistory, outlookList, kitchenToday, reconciliationHistory, savePolicy, stockOptions, surplusList } from "@/lib/stock/queries";
+import { balances, consumptionHistory, countPlan, movementHistory, movementPacks, outlookList, kitchenToday, reconciliationHistory, savePolicy, stockOptions, surplusList } from "@/lib/stock/queries";
 import { spare } from "@/lib/stock/surplus-list";
 import { saveActionPlan } from "@/lib/expiry/action-plans";
 import { parseActionInput } from "@/lib/expiry/actions";
@@ -69,6 +69,22 @@ test("stock engine on isolated synthetic restaurant data",async t=>{
   await t.test("missing counts can be saved as drafts but not submitted",async()=>{const draft=await create();const check=await getReconciliation(c,draft.id);const saved=await action(draft.id,"SAVE",Object.fromEntries(check.items.map(i=>[i.id,null])));assert.equal(saved.result.status,"DRAFT");await assert.rejects(action(draft.id,"SUBMIT",{}),/Every batch/);assert.equal((await getReconciliation(c,draft.id)).status,"DRAFT");await action(draft.id,"CANCEL");});
   await t.test("stock changes invalidate stale stock check snapshots",async()=>{const draft=await create();advance();await recordMovement(c,await movement("WASTAGE","100"));await assert.rejects(action(draft.id,"SUBMIT"),/Stock changed/);await action(draft.id,"CANCEL");});
   await t.test("concurrent stock updates permit one winner and no negative inventory",async()=>{advance();const b=await db.inventoryBatch.findUniqueOrThrow({where:{id:batchId}});const inputs=await Promise.all([movement("CONSUMPTION",b.bulkAvailableQuantity.toFixed()),movement("CONSUMPTION",b.bulkAvailableQuantity.toFixed())]);const results=await Promise.allSettled(inputs.map(i=>recordMovement(c,i)));assert.equal(results.filter(r=>r.status==="fulfilled").length,1);assert.equal(results.filter(r=>r.status==="rejected").length,1);assert.equal((await db.inventoryBatch.findUniqueOrThrow({where:{id:batchId}})).bulkAvailableQuantity.toFixed(),"0");});
+  await t.test("a delivery is one ledger line per batch and bucket, with its packs behind it",async()=>{
+   advance();const boxed=await db.product.create({data:{organisationId:org.id,name:"Synthetic boxes",normalisedName:"synthetic boxes",trackingMode:"PACKAGED",unit:"EACH",quantityPerContainer:10,storageType:"AMBIENT",createdBy:owner}}),lot=`GROUP-${randomUUID()}`;
+   const packs=await receive([batch("0",{product:{id:boxed.id},manufacturerBatchNumber:lot,trackingMode:"PACKAGED",unit:"EACH",quantityPerContainer:"10",receivedContainerCount:62,acceptedContainerCount:60,rejectedContainerCount:2,quarantinedContainerCount:0,receivedQuantity:null,acceptedQuantity:null,rejectedQuantity:null,quarantinedQuantity:null,dispositionReason:"Two dented"})]);
+   const id=packs.batchIds[0],container=await db.inventoryContainer.findFirstOrThrow({where:{batchId:id}});advance();
+   for(const quantity of ["1","2"]){await recordMovement(c,await movement("WASTAGE",quantity,id,{containerId:container.id}));advance();}
+   const history=await movementHistory(c,new URLSearchParams({q:lot.toLowerCase()}));
+   assert.equal(history.total,4);assert.deepEqual(history.items.map(i=>[i.transactionType,i.toBucket,i.packs,i.quantity.toFixed()]).slice(0,2),[["WASTAGE",history.items[0].toBucket,1,"2"],["WASTAGE",history.items[1].toBucket,1,"1"]]);
+   const accepted=history.items.find(i=>i.toBucket==="AVAILABLE")!,rejected=history.items.find(i=>i.toBucket==="REJECTED")!;
+   assert.deepEqual([accepted.packs,accepted.packQuantity.toFixed(),accepted.quantity.toFixed(),accepted.previousStockQuantity?.toFixed(),accepted.updatedStockQuantity?.toFixed()],[60,"10","600","0","600"]);
+   assert.deepEqual([rejected.packs,rejected.quantity.toFixed(),rejected.previousStockQuantity?.toFixed(),rejected.updatedStockQuantity?.toFixed()],[1,"20","600","600"]);
+   const first=await movementPacks(c,accepted.id,new URLSearchParams()),second=await movementPacks(c,accepted.id,new URLSearchParams({page:"2"}));
+   assert.equal(first.total,60);assert.equal(first.items.length,50);assert.equal(second.items.length,10);assert.equal(first.items[0].previousStockQuantity?.toFixed(),"0");assert.equal(second.items[9].updatedStockQuantity?.toFixed(),"600");
+   assert.equal((await movementHistory(c,new URLSearchParams({q:lot,type:"PURCHASE_RECEIPT",productId:boxed.id,from:new Date(tick-3600000).toISOString(),to:new Date(tick).toISOString()}))).total,2);
+   assert.equal((await movementHistory(c,new URLSearchParams({q:"%"}))).total,0,"search text is matched literally");
+   await assert.rejects(movementPacks(c,randomUUID(),new URLSearchParams()),/not found/);await assert.rejects(movementPacks(c,history.items[0].id,new URLSearchParams()),/not found/);
+  });
   await t.test("separate package and batch identities, capacities and expiries survive reconciliation",async()=>{
    const expiry=new Date(now+10*86400000).toISOString().slice(0,10);const packs=await receive([batch("0",{product:{id:packaged.id},trackingMode:"PACKAGED",unit:"EACH",quantityPerContainer:"10",receivedContainerCount:2,acceptedContainerCount:2,rejectedContainerCount:0,quarantinedContainerCount:0,receivedQuantity:null,acceptedQuantity:null,rejectedQuantity:null,quarantinedQuantity:null,dateType:"BEST_BEFORE",printedExpiryDate:expiry,missingDateReason:null})]);
    await approve([packaged.id]);advance(86400000);const before=await db.inventoryContainer.findMany({where:{batchId:packs.batchIds[0]},orderBy:{id:"asc"}});const check=await approve([packaged.id],check=>Object.fromEntries(check.items.map((i,index)=>[i.id,index===0?"7":"9"])));

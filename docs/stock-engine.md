@@ -247,7 +247,8 @@ submission, 422 invalid input and 503 unavailable inventory schema.
 | --- | --- | --- |
 | `/options` | GET | Ingredients, categories, storage, policies, last check and capabilities; `q`, `page` (50 ingredients/page) |
 | `/balances` | GET | Batches and containers with current stock revisions; `q`, `productId`, `categoryId`, `storageId`, `expiry=expired\|next7\|unknown`, `page` (25/page) |
-| `/movements` | GET | Ledger; `q`, `type`, `productId`, `from`, `to`, `page` (50/page) |
+| `/movements` | GET | Ledger, 50 lines/page; `q`, `type`, `productId`, `from`, `to`, `page`. A delivery is one line per batch and bucket (`packs` × `packQuantity`); stored entries stay per pack |
+| `/movements?packsOf=<line id>` | GET | The pack entries behind one delivery line, oldest first; `page` (50/page) |
 | `/movements` | POST | Record validated stock movement |
 | `/reconciliations` | GET | Saved sessions; `status`, `page` (25/page) |
 | `/reconciliations` | POST | Create snapshot with selected `productIds` |

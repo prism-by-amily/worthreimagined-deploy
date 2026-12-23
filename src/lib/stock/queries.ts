@@ -68,17 +68,66 @@ export async function balances(c: InventoryContext, search: URLSearchParams) {
       containers: batch.containers.filter(container => container.remainingQuantity.gt(0)).map(container => ({ ...container, remainingQuantity: null, initialQuantity: null })) })), total, page };
   }, "read");
 }
+// Staff see only what they recorded since local midnight, without running balances.
+const ownMovementsSince = (c: InventoryContext) => c.access === "MANAGER" ? null : startOfToday(c.timeZone);
+const movementBatch = { select: { productId: true, internalCode: true, manufacturerBatchNumber: true, product: { select: { name: true } } } } as const;
+const MOVEMENT_PAGE_SIZE = 50;
+
+/**
+ * The ledger keeps one receipt entry per pack. Here a delivery is one line per batch and
+ * bucket, grouped before paging so a delivery never splits across pages. Every other
+ * movement stays its own line. `packs` is the number of entries behind the line.
+ */
 export async function movementHistory(c: InventoryContext, search: URLSearchParams) {
-  return stockTransaction(c,c.locationId,async (tx,fresh) => {
-    const page=pageNumber(search), q=(search.get("q")??"").slice(0,150), type=search.get("type"), productId=search.get("productId"), {start,end}=range(search);
-    if(type && !movementTypes.includes(type as typeof movementTypes[number])) throw new InventoryError(422,"Choose a valid movement type.");
-    // Staff see only what they recorded since local midnight, without running balances.
-    const own: Prisma.StockMovementWhereInput=fresh.access==="MANAGER"?{}:{recordedBy:fresh.userId,recordedAt:{gte:startOfToday(fresh.timeZone)}};
-    const where: Prisma.StockMovementWhereInput={...scope(fresh), ...own, ...(type?{transactionType:type as typeof movementTypes[number]}:{}), ...(productId?{batch:{productId:uuid(productId,"ingredient")}}:{}), ...(start||end?{occurredAt:{gte:start,lte:end}}:{}), ...(q?{OR:[{referenceId:{contains:q,mode:"insensitive"}},{reason:{contains:q,mode:"insensitive"}},{batch:{product:{name:{contains:q,mode:"insensitive"}}}},{batch:{manufacturerBatchNumber:{contains:q,mode:"insensitive"}}}]}:{})};
-    const [items,total]=await Promise.all([tx.stockMovement.findMany({where,include:{batch:{select:{productId:true,internalCode:true,manufacturerBatchNumber:true,product:{select:{name:true}}}}},orderBy:[{occurredAt:"desc"},{id:"desc"}],skip:(page-1)*50,take:50}),tx.stockMovement.count({where})]);
-    if(fresh.access==="MANAGER")return {items,total,page};
-    return {items:items.map(item=>({...item,previousStockQuantity:null,updatedStockQuantity:null})),total,page};
-  },"read");
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const page = pageNumber(search), q = (search.get("q") ?? "").slice(0,150), type = search.get("type"), productId = search.get("productId"), { start, end } = range(search);
+    if (type && !movementTypes.includes(type as typeof movementTypes[number])) throw new InventoryError(422, "Choose a valid movement type.");
+    const since = ownMovementsSince(fresh);
+    const matches = (column: Prisma.Sql) => Prisma.sql`strpos(lower(${column}), lower(${q})) > 0`;
+    const lines = Prisma.sql`
+      SELECT min(m.id::text) AS id, count(*)::int AS packs, sum(m.quantity) AS quantity,
+        CASE WHEN bool_and(m.previous_stock_quantity IS NOT NULL) THEN min(m.previous_stock_quantity) END AS previous,
+        CASE WHEN bool_and(m.updated_stock_quantity IS NOT NULL) THEN max(m.updated_stock_quantity) END AS updated,
+        max(m.occurred_at) AS occurred, max(m.recorded_at) AS recorded, min(p.name) AS name
+      FROM stock_movements m
+      JOIN inventory_batches b ON b.id = m.batch_id AND b.organisation_id = m.organisation_id AND b.restaurant_location_id = m.restaurant_location_id
+      JOIN products p ON p.id = b.product_id AND p.organisation_id = b.organisation_id
+      WHERE m.organisation_id = ${fresh.organisationId}::uuid AND m.restaurant_location_id = ${fresh.locationId}::uuid
+        ${since ? Prisma.sql`AND m.recorded_by = ${fresh.userId} AND m.recorded_at >= ${since}` : Prisma.empty}
+        ${type ? Prisma.sql`AND m.transaction_type = ${type}::"StockTransactionType"` : Prisma.empty}
+        ${productId ? Prisma.sql`AND b.product_id = ${uuid(productId,"ingredient")}::uuid` : Prisma.empty}
+        ${start ? Prisma.sql`AND m.occurred_at >= ${start}` : Prisma.empty}
+        ${end ? Prisma.sql`AND m.occurred_at <= ${end}` : Prisma.empty}
+        ${q ? Prisma.sql`AND (${matches(Prisma.sql`m.reference_id`)} OR ${matches(Prisma.sql`m.reason`)} OR ${matches(Prisma.sql`p.name`)} OR ${matches(Prisma.sql`b.manufacturer_batch_number`)})` : Prisma.empty}
+      GROUP BY m.batch_id, m.to_bucket, CASE WHEN m.transaction_type = 'PURCHASE_RECEIPT' THEN NULL ELSE m.id END`;
+    const [{ total }] = await tx.$queryRaw<{ total: number }[]>(Prisma.sql`SELECT count(*)::int AS total FROM (${lines}) lines`);
+    const rows = await tx.$queryRaw<{ id: string; packs: number; quantity: Prisma.Decimal; previous: Prisma.Decimal | null; updated: Prisma.Decimal | null }[]>(Prisma.sql`
+      SELECT id, packs, quantity, previous, updated FROM (${lines}) lines
+      ORDER BY occurred DESC, recorded DESC, name, updated DESC NULLS LAST, id LIMIT ${MOVEMENT_PAGE_SIZE} OFFSET ${(page-1)*MOVEMENT_PAGE_SIZE}`);
+    const movements = new Map((await tx.stockMovement.findMany({ where: { ...scope(fresh), id: { in: rows.map(row => row.id) } }, include: { batch: movementBatch } })).map(movement => [movement.id, movement]));
+    const items = rows.map(row => {
+      const movement = movements.get(row.id)!;
+      return { ...movement, packs: row.packs, packQuantity: movement.quantity, quantity: row.quantity,
+        previousStockQuantity: since ? null : row.previous, updatedStockQuantity: since ? null : row.updated };
+    });
+    return { items, total, page };
+  }, "read");
+}
+
+/** The individual pack entries behind one delivery line, in the order they were added. */
+export async function movementPacks(c: InventoryContext, movementId: string, search: URLSearchParams) {
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const page = pageNumber(search), since = ownMovementsSince(fresh);
+    const visible: Prisma.StockMovementWhereInput = { ...scope(fresh), transactionType: "PURCHASE_RECEIPT", ...(since ? { recordedBy: fresh.userId, recordedAt: { gte: since } } : {}) };
+    const line = await tx.stockMovement.findFirst({ where: { ...visible, id: uuid(movementId, "movement") }, select: { batchId: true, toBucket: true } });
+    if (!line) throw new InventoryError(404, "Delivery not found.");
+    const where = { ...visible, batchId: line.batchId, toBucket: line.toBucket };
+    const [items, total] = await Promise.all([
+      tx.stockMovement.findMany({ where, select: { id: true, quantity: true, unit: true, previousStockQuantity: true, updatedStockQuantity: true, container: { select: { serial: true } } }, orderBy: [{ previousStockQuantity: { sort: "asc", nulls: "last" } }, { id: "asc" }], skip: (page-1)*MOVEMENT_PAGE_SIZE, take: MOVEMENT_PAGE_SIZE }),
+      tx.stockMovement.count({ where }),
+    ]);
+    return { items: since ? items.map(item => ({ ...item, previousStockQuantity: null, updatedStockQuantity: null })) : items, total, page };
+  }, "read");
 }
 export async function reconciliationHistory(c: InventoryContext, search: URLSearchParams) {
   return stockTransaction(c,c.locationId,async(tx,fresh)=>{
