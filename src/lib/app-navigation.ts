@@ -1,6 +1,6 @@
 import {
   ArrowLeftRight, BrainCircuit, ChartNoAxesCombined, Clock, Handshake,
-  ClipboardCheck, History, LayoutDashboard, Package, QrCode, Settings, Users,
+  ClipboardCheck, History, LayoutDashboard, Package, QrCode, Settings, Users, Wheat,
   type LucideIcon,
 } from "lucide-react";
 import { canUse, type Access, type Area } from "@/lib/accounts/permissions";
@@ -19,6 +19,7 @@ export const navigationGroups: readonly NavGroup[] = [
   { heading: "Stock in", items: [
     { label: "Suppliers", href: "/suppliers", icon: Handshake, available: false, area: "catalogue" },
     { label: "Inventory", staffLabel: "Deliveries", href: "/inventory", icon: Package, available: true, area: "deliveries" },
+    { label: "Allergens", href: "/allergens", icon: Wheat, available: true, area: "catalogue" },
     { label: "Smart Labels", href: "/smart-labels", icon: QrCode, available: false, area: "inventory" },
   ] },
   { heading: "Count and track", items: [

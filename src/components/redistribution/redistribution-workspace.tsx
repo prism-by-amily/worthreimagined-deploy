@@ -21,7 +21,7 @@ import { CollectionAddress } from "./collection-address";
 import styles from "./redistribution.module.css";
 
 const groups: Record<OfferStatus, { title: string; hint?: string }> = {
-  NEEDS_REVIEW: { title: "Needs review", hint: "The stock, plan or date changed. Check it before anyone collects." },
+  NEEDS_REVIEW: { title: "Needs review", hint: "The stock, plan, date or allergens need a look before anyone collects." },
   PLANNED: { title: "Planned, waiting for an offer" },
   AVAILABLE: { title: "Open for collection" },
   EXPIRED: { title: "Collection time has passed", hint: "These no longer set any stock aside." },

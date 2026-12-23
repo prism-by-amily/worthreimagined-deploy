@@ -16,5 +16,6 @@ console.log(`Account types test branch: ${branchId}`);
 if (action === "migrate") run(["node_modules/prisma/build/index.js", "migrate", "deploy"]);
 else if (action === "test") run(["--conditions=react-server", "--experimental-transform-types", "--import", "./tests/inventory/register.mjs", "scripts/test-account-types.ts"]);
 else if (action === "team") run(["--conditions=react-server", "--experimental-transform-types", "--import", "./tests/inventory/register.mjs", "scripts/test-team-roles.ts"]);
+else if (action === "allergens") run(["--conditions=react-server", "--experimental-transform-types", "--import", "./tests/inventory/register.mjs", "scripts/test-allergens.ts"]);
 else if (action === "dev") run(["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", "3230"]);
-else throw new Error("Choose migrate, test, team or dev.");
+else throw new Error("Choose migrate, test, team, allergens or dev.");

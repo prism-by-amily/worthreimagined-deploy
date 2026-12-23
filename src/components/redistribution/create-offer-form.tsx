@@ -12,6 +12,8 @@ import { Decimal } from "@/lib/inventory/quantities";
 import { localReceivedAt } from "@/lib/inventory/deadlines";
 import { stockDate, stockQuantity } from "@/lib/inventory/listing";
 import { audienceLabels, offerUnit, type CandidateListing, type OfferMode } from "@/lib/redistribution/offers";
+import { AllergenLine } from "@/components/allergens/allergen-line";
+import { allergenBlock, productAllergensHref } from "@/lib/allergens/allergens";
 import styles from "./redistribution.module.css";
 
 export function CreateOfferForm({ initial, initialPlanId, locationId, onCreate, onPending }: {
@@ -72,8 +74,8 @@ export function CreateOfferForm({ initial, initialPlanId, locationId, onCreate, 
       {result.items.map((item) => <option key={item.plan.id} value={item.plan.id}>{item.name}, batch {item.batchLabel} ({item.blocked ? "can’t be offered yet" : `${stockQuantity(item.available, item.unit)} left`})</option>)}
     </select></label>
     {stock ? <>
-      <div className={styles.stock}><span className={outlook.art}><IngredientIllustration name={stock.name} /></span><div><strong>{stock.name}</strong><p>{stock.dateType === "USE_BY" ? "Use-by" : stock.dateType === "BEST_BEFORE" ? "Best-before" : "Printed date"} {stock.dateType === "NOT_APPLICABLE" ? "not applicable" : stockDate(stock.printedDate, result.timeZone)}</p><p>Allergens: {stock.allergens}</p></div></div>
-      {stock.blocked ? <div className={styles.verdict} data-tone="warn"><strong>Can’t be offered yet</strong><p>{stock.blocked}</p><Link href={`/expiry-management?${new URLSearchParams({ q: stock.batchCode })}`}>See its plan in Expiry Management</Link></div>
+      <div className={styles.stock}><span className={outlook.art}><IngredientIllustration name={stock.name} /></span><div><strong>{stock.name}</strong><p>{stock.dateType === "USE_BY" ? "Use-by" : stock.dateType === "BEST_BEFORE" ? "Best-before" : "Printed date"} {stock.dateType === "NOT_APPLICABLE" ? "not applicable" : stockDate(stock.printedDate, result.timeZone)}</p>{stock.allergens.label && <p><AllergenLine label={stock.allergens.label} /></p>}</div></div>
+      {stock.blocked ? <div className={styles.verdict} data-tone="warn"><strong>Can’t be offered yet</strong><p>{stock.blocked}</p>{stock.blocked === allergenBlock(stock.allergens) ? <Link href={productAllergensHref(stock.productId)}>Check allergens</Link> : <Link href={`/expiry-management?${new URLSearchParams({ q: stock.batchCode })}`}>See its plan in Expiry Management</Link>}</div>
       : <fieldset className={styles.fields} disabled={pending || searching} key={stock.plan.id}>
         <fieldset className={styles.modes}><legend>How do you want to offer it?</legend>
           <label><input type="radio" name="mode" checked={mode === "DONATION"} onChange={() => setMode("DONATION")} /><span><strong>Donation</strong><small>Free to collect</small></span></label>

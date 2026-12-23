@@ -91,7 +91,7 @@ export async function importStock(context: InventoryContext, request: CsvImportR
       const flags = stockVerification(existing ?? { ...draft, openingLifeHours: draft.openingLifeHours ? new Decimal(draft.openingLifeHours) : null,
         safetyVerifiedAt: null, safetyEvidence: null, minimumDeliveryTemperature: null, maximumDeliveryTemperature: null }, batch, deadline, fresh, now);
       if (flags.includes("OPENING_RULE_UNVERIFIED")) warnings.add("Some products have unverified opening instructions.");
-      if (flags.includes("ALLERGENS_UNVERIFIED")) warnings.add("Some products have unverified allergen information.");
+      if (flags.includes("ALLERGENS_UNVERIFIED")) warnings.add("A file can’t confirm allergens. Check each label on the Allergens page before offering this food.");
       if (!existing) warnings.add("New products will be added to the catalogue. Supplier data is recorded as unverified.");
       const signature = JSON.stringify([supplier, input.receivedAt, input.invoiceReference, input.notes]);
       if (receiptSignature && signature !== receiptSignature) throw new InventoryError(422, "Each file must contain one supplier delivery with the same received time, invoice reference and delivery notes on every row.");

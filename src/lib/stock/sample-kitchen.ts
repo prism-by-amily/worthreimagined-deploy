@@ -66,6 +66,6 @@ export function sampleSurplus(asOf: Date, timeZone: string): SurplusView {
   return {
     asOf: asOf.toISOString(), currency: "GBP", waiting: 0, checked: kitchen.filter(item => forecastable(item.outlook)).length,
     items: kitchen.flatMap(({ productId, unit, name, items, outlook, row, cost, surplus }) => surplusItem({ productId, unit, name, categoryId: row.categoryId, checkedAt: items[0].endAt }, outlook, surplus,
-      () => ({ id: null, plan: null, eligible: null, unitCost: cost === null ? null : new Decimal(cost).div(unit === "EACH" ? 1 : 1000).toFixed() })) ?? []),
+      () => ({ id: null, plan: null, eligible: null, allergens: null, unitCost: cost === null ? null : new Decimal(cost).div(unit === "EACH" ? 1 : 1000).toFixed() })) ?? []),
   };
 }

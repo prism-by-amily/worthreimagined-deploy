@@ -9,6 +9,7 @@ import { printedDeadline } from "./deadlines";
 import { InventoryError } from "./errors";
 import { stockVerification } from "./stock-checks";
 import { batchQuantities } from "./quantities";
+import { confirmDelivery } from "@/lib/allergens/batches";
 import type { RegistrationInput, RegistrationResult } from "./types";
 
 function canonicalJson(value: unknown): string {
@@ -107,6 +108,7 @@ export async function registerStock(context: InventoryContext, input: Registrati
             storageLocationId, quarantineStorageLocationId, packagingCondition: batch.packagingCondition, deliveryTemperature: batch.deliveryTemperature, dispositionReason: batch.dispositionReason, qualityReviewNote: batch.qualityReviewNote,
             verificationFlags: flags, productSnapshot, costBasis: batch.cost?.basis, purchasePrice: batch.cost?.amount, unitPurchaseCost: cost.unitCost, totalPurchaseCost: cost.total, currency: fresh.currency,
           } });
+          if (batch.allergenCheckId) await confirmDelivery(tx, fresh, { id: created.id, productId: product.id, name: product.name }, batch.allergenCheckId);
           const ledger: Prisma.StockMovementCreateManyInput[] = [];
           const common = { transactionType: "PURCHASE_RECEIPT" as const, referenceId: receipt.id, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId, batchId: created.id, unit: q.unit, fromBucket: "EXTERNAL" as const, occurredAt: new Date(input.receivedAt), recordedAt: now, recordedBy: fresh.userId, reason: batch.dispositionReason };
           if (batch.trackingMode === "PACKAGED") {

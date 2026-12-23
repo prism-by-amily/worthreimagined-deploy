@@ -3,12 +3,14 @@
 import type { ComponentType } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, Plus, ScanQrCode } from "lucide-react";
+import AllergensLoading from "@/app/(app)/allergens/loading";
 import AnalyticsLoading from "@/app/(app)/analytics/loading";
 import SampleKitchenLoading from "@/app/(app)/analytics/sample/loading";
 import DashboardLoading from "@/app/(app)/dashboard/loading";
 import ExpiryManagementLoading from "@/app/(app)/expiry-management/loading";
 import LabelsLoading from "@/app/(app)/inventory/batches/[id]/labels/loading";
 import InventoryLoading from "@/app/(app)/inventory/loading";
+import ProductAllergensLoading from "@/app/(app)/inventory/products/[id]/allergens/loading";
 import OpeningRuleLoading from "@/app/(app)/inventory/products/[id]/opening-rule/loading";
 import RedistributionLoading from "@/app/(app)/redistribution/loading";
 import StockMovementsLoading from "@/app/(app)/stock-movements/loading";
@@ -25,11 +27,12 @@ import { AccessContext } from "./access-context";
 const pages: Record<string, ComponentType> = {
   "/dashboard": DashboardLoading, "/inventory": InventoryLoading, "/stock-movements": StockMovementsLoading, "/stock-reconciliation": StockReconciliationLoading,
   "/analytics": AnalyticsLoading, "/analytics/sample": SampleKitchenLoading, "/expiry-management": ExpiryManagementLoading,
-  "/surplus-intelligence": SurplusIntelligenceLoading, "/surplus-intelligence/sample": SurplusIntelligenceLoading, "/redistribution": RedistributionLoading, "/team": TeamLoading,
+  "/surplus-intelligence": SurplusIntelligenceLoading, "/surplus-intelligence/sample": SurplusIntelligenceLoading, "/redistribution": RedistributionLoading, "/team": TeamLoading, "/allergens": AllergensLoading,
 };
 
 const recordPages: [RegExp, ComponentType][] = [
   [/^\/inventory\/batches\/[^/]+\/labels$/, LabelsLoading], [/^\/inventory\/products\/[^/]+\/opening-rule$/, OpeningRuleLoading],
+  [/^\/inventory\/products\/[^/]+\/allergens$/, ProductAllergensLoading],
 ];
 
 /** The workspace frame at its real size, so the header and menu stay put when they fill in. */

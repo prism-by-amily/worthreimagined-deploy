@@ -20,6 +20,8 @@ export function Sidebar({ access = "MANAGER", mobile = false, expanded = false, 
   onOpenDrawer?: () => void;
 }) {
   const pathname = usePathname();
+  // A product's allergen page belongs to Allergens, although its address sits under Inventory.
+  const place = /^\/inventory\/products\/[^/]+\/allergens$/.test(pathname) ? "/allergens" : pathname;
   const id = useId();
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
   return (
@@ -44,7 +46,7 @@ export function Sidebar({ access = "MANAGER", mobile = false, expanded = false, 
               {heading && <span id={`${id}-${index}`} className="app-nav-heading">{heading}</span>}
               <ul aria-labelledby={heading ? `${id}-${index}` : undefined}>
                 {items.map(({ label, href, icon: Icon, available }) => {
-                  const active = pathname === href || pathname.startsWith(`${href}/`);
+                  const active = place === href || place.startsWith(`${href}/`);
                   const content = <><Icon size={20} strokeWidth={1.7} aria-hidden="true" /><span className="app-nav-label">{label}</span>{!available && <span className="app-nav-soon">Soon</span>}</>;
                   const renderItem = (descriptionId?: string) => available ? (
                     <Link href={href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="app-nav-item" aria-label={label} aria-describedby={descriptionId}>{content}</Link>

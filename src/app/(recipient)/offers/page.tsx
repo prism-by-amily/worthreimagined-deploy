@@ -7,6 +7,7 @@ import { accountState } from "@/lib/accounts/profile";
 import { collectionWindow } from "@/lib/redistribution/offers";
 import { listPublicOffers } from "@/lib/redistribution/public";
 import { mapsHref, offerAmount, offerDate, offerPrice, publicOfferHref, publicOfferSearch } from "@/lib/redistribution/public-offers";
+import { AllergenLine } from "@/components/allergens/allergen-line";
 import styles from "@/components/offers/offers.module.css";
 
 export const metadata: Metadata = { title: "Available food" };
@@ -48,7 +49,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
               <div><dt><CalendarClock size={15} aria-hidden="true" />Collect</dt><dd><strong>{window.day}</strong>, {window.time}{open && <span className={styles.open}>Open now</span>}</dd></div>
               <div><dt><MapPin size={15} aria-hidden="true" />Where</dt><dd><strong>{offer.restaurant.name}</strong><br />{offer.restaurant.addressLine1}{offer.restaurant.addressLine2 ? `, ${offer.restaurant.addressLine2}` : ""}, {offer.restaurant.town} {offer.restaurant.postcode}<br /><a href={mapsHref(offer.restaurant)} target="_blank" rel="noopener noreferrer">Open in Maps</a></dd></div>
               {offer.restaurant.collectionPhone && <div><dt><Phone size={15} aria-hidden="true" />Phone</dt><dd><a href={`tel:${offer.restaurant.collectionPhone.replace(/[^\d+]/g, "")}`}>{offer.restaurant.collectionPhone}</a></dd></div>}
-              <div><dt><ShieldAlert size={15} aria-hidden="true" />Safety</dt><dd>{offerDate(offer)}<br />{offer.allergens ? <>Allergens: {offer.allergens}</> : <span className={styles.warn}>Allergens not verified. Ask the restaurant before eating.</span>}</dd></div>
+              <div><dt><ShieldAlert size={15} aria-hidden="true" />Safety</dt><dd>{offerDate(offer)}<br /><AllergenLine label={offer.allergens} /></dd></div>
               {offer.storage && <div><dt><Snowflake size={15} aria-hidden="true" />Storage</dt><dd>{offer.storage}</dd></div>}
             </dl>
             {offer.notes && <p className={styles.notes}>{offer.notes}</p>}

@@ -185,6 +185,7 @@ model RestaurantLocation {
   receipts StockReceipt[]
   reconciliations StockReconciliation[]
   checkPolicies IngredientCheckPolicy[]
+  allergenChecks ProductAllergenCheck[]
 
   @@unique([id, organisationId])
   @@index([organisationId, archivedAt])
@@ -259,11 +260,62 @@ model Product {
   batches InventoryBatch[]
   observations ConsumptionObservation[]
   checkPolicies IngredientCheckPolicy[]
+  allergenChecks ProductAllergenCheck[]
 
   @@unique([id, organisationId])
   @@unique([organisationId, barcode])
   @@index([organisationId, normalisedName])
   @@map("products")
+}
+
+enum AllergenCheckStatus {
+  VERIFIED
+  ON_HOLD
+}
+
+/// What a product's label says about allergens. Append-only; the highest revision is current.
+model ProductAllergenCheck {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  revision Int
+  detailsRevision Int @map("details_revision")
+  status AllergenCheckStatus
+  contains String[]
+  mayContain String[] @map("may_contain")
+  details String? @db.VarChar(500)
+  evidence String @db.VarChar(1000)
+  requestKey String @map("request_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.Char(64)
+  recordedBy String @map("recorded_by")
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  product Product @relation(fields: [productId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Restrict, map: "product_allergen_checks_location_fkey")
+  batches BatchAllergenCheck[]
+
+  @@unique([id, productId, organisationId])
+  @@unique([productId, revision])
+  @@unique([organisationId, requestKey])
+  @@map("product_allergen_checks")
+}
+
+/// Which check a batch's own label matches. Append-only; the latest row counts while its details revision is the product's.
+model BatchAllergenCheck {
+  id BigInt @id @default(autoincrement())
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  checkId String? @map("check_id") @db.Uuid
+  detailsRevision Int @map("details_revision")
+  recordedBy String @map("recorded_by")
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  batch InventoryBatch @relation(fields: [batchId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict, map: "batch_allergen_checks_batch_fkey")
+  check ProductAllergenCheck? @relation(fields: [checkId, productId, organisationId], references: [id, productId, organisationId], onDelete: Restrict, map: "batch_allergen_checks_check_fkey")
+
+  @@index([batchId, id(sort: Desc)])
+  @@map("batch_allergen_checks")
 }
 
 model Supplier {
@@ -374,6 +426,7 @@ model InventoryBatch {
   expiryAction ExpiryActionPlan?
   stockRevision Int @default(0) @map("stock_revision")
   reconciliationItems StockReconciliationItem[]
+  allergenChecks BatchAllergenCheck[]
 
   @@unique([id, organisationId, restaurantLocationId], map: "batch_scope_key")
   @@unique([id, organisationId, restaurantLocationId, unit], map: "batch_scope_unit_key")

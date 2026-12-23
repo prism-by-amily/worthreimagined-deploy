@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
+import { AllergenLine, AllergenWarning } from "@/components/allergens/allergen-line";
 import { StockActionSummary } from "@/components/expiry/stock-action-summary";
 import { getContainer } from "@/lib/inventory/containers";
 import { containerHref, printedExpiryLabel } from "@/lib/inventory/container-labels";
@@ -38,6 +39,7 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
       {container.action && <p className={styles.planScope}>Batch plan · Applies to {stockQuantity(container.action.quantity, container.unit)} across this batch.</p>}
       <p>{container.organisationName} · {container.locationName}</p>
       <p className={styles.containerExpiry}>{printedExpiryLabel(container.dateType, container.printedExpiryDate)}</p>
+      <div className={styles.containerAllergens}>{container.allergens.label ? <p><AllergenLine label={container.allergens.label} /></p> : <AllergenWarning allergens={container.allergens} advice="Read the pack label before using it." href={container.checkAllergensAt} />}</div>
       <dl className={styles.containerDetails}>
         <div><dt>Container identifier</dt><dd>{container.serial}</dd></div>
         <div><dt>Batch</dt><dd>{container.batchCode}</dd></div>

@@ -17,7 +17,7 @@
 .search label>svg{position:absolute;left:.9rem;color:var(--muted-foreground);pointer-events:none}
 .search :is(input,select){min-height:48px;width:100%;border:1px solid var(--border);border-radius:12px;background:#fff;color:inherit;font:inherit;font-size:.92rem}
 .search input{padding:0 .9rem 0 2.6rem}
-.search select{padding:0 2rem 0 .9rem}
+.search select{padding:11px 2rem 11px .9rem}
 .search button{min-height:48px;padding:0 1.4rem;border:0;border-radius:12px;background:var(--primary);color:var(--primary-foreground);font:inherit;font-weight:650;cursor:pointer}
 .search button:hover{background:#21523f}
 

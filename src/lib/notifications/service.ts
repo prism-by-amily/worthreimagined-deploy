@@ -6,7 +6,8 @@ import { expiryDates } from "@/lib/expiry/presentation";
 import { locationContext, requireArea, type InventoryContext } from "@/lib/inventory/context";
 import { InventoryError } from "@/lib/inventory/errors";
 import { countPlan } from "@/lib/stock/queries";
-import { buildNotices, type LatePlans, type Notifications, type WaitingApprovals } from "./notifications";
+import { allergensHoldingOffers } from "@/lib/redistribution/service";
+import { buildNotices, type HeldAllergens, type LatePlans, type Notifications, type WaitingApprovals } from "./notifications";
 
 const optional = <T>(name: string, load: Promise<T>) => load.catch((error: unknown) => {
   // Losing access is not a loading problem.
@@ -16,7 +17,7 @@ const optional = <T>(name: string, load: Promise<T>) => load.catch((error: unkno
 });
 
 /** Access is read again here, so a manager who has just become staff gets nothing. */
-async function managerRead<T>(context: InventoryContext, area: "counts" | "expiry", read: (tx: Prisma.TransactionClient, scope: { organisationId: string; restaurantLocationId: string }) => Promise<T>) {
+async function managerRead<T>(context: InventoryContext, area: "counts" | "expiry" | "redistribution", read: (tx: Prisma.TransactionClient, scope: { organisationId: string; restaurantLocationId: string }) => Promise<T>) {
   return getDb().$transaction(async (tx) => {
     const fresh = await locationContext(context.userId, context.locationId, tx);
     requireArea(fresh, area);
@@ -44,17 +45,23 @@ const latePlans = (context: InventoryContext, asOf: Date): Promise<LatePlans> =>
   return { count, first: first && { product: first.batch.product.name, code: first.batch.internalCode, dueAt: first.dueAt.toISOString() } };
 });
 
+const heldAllergens = (context: InventoryContext, asOf: Date): Promise<HeldAllergens> => managerRead(context, "redistribution", async (tx, scope) => {
+  const rows = await allergensHoldingOffers(tx, { organisationId: scope.organisationId, locationId: scope.restaurantLocationId }, asOf);
+  return { count: rows.length, first: rows[0] ? { id: rows[0].productId, product: rows[0].name } : null };
+});
+
 /** Everything waiting at this restaurant for this person. Staff only ever get their counts. */
 export async function notifications(context: InventoryContext): Promise<Notifications> {
   const asOf = new Date(), manager = context.canManage;
-  const [counts, dates, approvals, plans] = await Promise.all([
+  const [counts, dates, approvals, plans, allergens] = await Promise.all([
     optional("today's counts", countPlan(context)),
     manager ? optional("the date reminders", expiryAttention(context)) : undefined,
     manager ? optional("the waiting approvals", waitingApprovals(context)) : undefined,
     manager ? optional("the expiry plans", latePlans(context, asOf)) : undefined,
+    manager ? optional("the allergen checks", heldAllergens(context, asOf)) : undefined,
   ]);
   return {
-    ...buildNotices({ dates, approvals, plans, counts: counts && { due: counts.due, urgent: counts.urgent } }, asOf.toISOString(), context.timeZone),
+    ...buildNotices({ dates, approvals, plans, allergens, counts: counts && { due: counts.due, urgent: counts.urgent } }, asOf.toISOString(), context.timeZone),
     refreshAt: expiryDates(asOf.toISOString(), context.timeZone).refreshAt,
   };
 }

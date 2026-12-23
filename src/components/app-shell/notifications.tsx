@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BadgeCheck, Bell, CalendarClock, CalendarX2, Check, ChevronRight, CircleHelp, ClipboardCheck, ClipboardList, TriangleAlert } from "lucide-react";
+import { BadgeCheck, Bell, CalendarClock, CalendarX2, Check, ChevronRight, CircleHelp, ClipboardCheck, ClipboardList, TriangleAlert, Wheat } from "lucide-react";
 import { inventoryRequest, REQUEST_SAVED_EVENT } from "@/components/inventory/client-api";
 import { Bone, Lines, Loading, times } from "@/components/skeleton/skeleton";
 import { useStockRefresh } from "@/components/stock/use-stock-refresh";
@@ -11,7 +11,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import type { Notice, Notifications as Data } from "@/lib/notifications/notifications";
 import styles from "./notifications.module.css";
 
-const icons: Record<Notice["kind"], typeof Bell> = { expired: CalendarX2, "use-by": CalendarClock, approval: ClipboardCheck, plan: ClipboardList, count: ClipboardCheck, quality: BadgeCheck, undated: CircleHelp };
+const icons: Record<Notice["kind"], typeof Bell> = { expired: CalendarX2, "use-by": CalendarClock, allergens: Wheat, approval: ClipboardCheck, plan: ClipboardList, count: ClipboardCheck, quality: BadgeCheck, undated: CircleHelp };
 /** Moving between pages quickly doesn't ask again each time. */
 const PAGE_GAP = 30_000;
 
