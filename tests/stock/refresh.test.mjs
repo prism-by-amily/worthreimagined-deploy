@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { inventoryRequest, STOCK_UPDATED_EVENT } from "../../src/components/inventory/client-api.ts";
+import { inventoryRequest, REQUEST_SAVED_EVENT, STOCK_UPDATED_EVENT } from "../../src/components/inventory/client-api.ts";
 
 test("successful approvals notify the current tab and other tabs; drafts, reads and errors do not", async t => {
   const browser = new EventTarget();
-  const writes = []; let notifications = 0;
+  const writes = []; let notifications = 0, saves = 0;
   browser.localStorage = { setItem: (key, value) => writes.push([key, value]) };
   browser.addEventListener(STOCK_UPDATED_EVENT, () => notifications++);
+  browser.addEventListener(REQUEST_SAVED_EVENT, () => saves++);
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   Object.defineProperty(globalThis, "window", { value: browser, configurable: true, writable: true });
   t.after(() => { if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow); else delete globalThis.window; });
@@ -27,4 +28,5 @@ test("successful approvals notify the current tab and other tabs; drafts, reads 
   status = 403; body = { error: "Forbidden" };
   await assert.rejects(inventoryRequest("/api/stock/movements", { method: "POST" }), /Forbidden/);
   assert.equal(notifications, 2);
+  assert.equal(saves, 4, "every saved change refreshes the bell; reads and errors do not");
 });

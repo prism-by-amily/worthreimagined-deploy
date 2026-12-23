@@ -53,7 +53,7 @@ export function expiryDates(asOf: string, timeZone: string) {
   // These are DATE comparison values, not local-midnight instants.
   const date = (duration: { days: number } | { months: number }) => new Date(`${today.add(duration).toString()}T00:00:00.000Z`);
   return {
-    today: date({ days: 0 }), threeDays: date({ days: 3 }), week: date({ days: 7 }), month: date({ months: 1 }),
+    today: date({ days: 0 }), tomorrow: date({ days: 1 }), threeDays: date({ days: 3 }), week: date({ days: 7 }), month: date({ months: 1 }),
     refreshAt: today.add({ days: 1 }).toZonedDateTime(timeZone).toInstant().toString(),
   };
 }

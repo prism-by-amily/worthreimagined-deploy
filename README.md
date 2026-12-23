@@ -305,7 +305,7 @@ files and the SIL Open Font License are in `src/app/fonts`; font loading does no
 require Google requests at runtime or during builds.
 
 Restaurant selection and Add Stock use authenticated inventory services. Scan QR,
-global search and notifications retain explicit unavailable states. A missing
+and global search retain explicit unavailable states. A missing
 inventory migration produces an activation notice rather than fabricated data.
 
 ## Stock registration and inventory
@@ -848,3 +848,33 @@ later release. Apply the migration before deploying this code.
 - **Integration:** `npm run test:team:integration` runs
   `scripts/test-team-roles.ts` on the synthetic branch (expires 2026-12-23
   18:00 UTC). It creates real `example.com` logins on that branch's Neon Auth.
+
+## Notifications (the bell)
+
+The bell lists the jobs waiting at the selected restaurant, one line per type
+of job, and each line opens the page where it is done. Nothing is stored: a
+line goes when its job is done, not when it is read, so unsafe food can't be
+dismissed.
+
+| Managers, in order | Staff |
+| --- | --- |
+| Past use-by date | Ingredients to count |
+| Use-by date today or tomorrow | |
+| Stock checks waiting for approval | |
+| Overdue expiry plans | |
+| Ingredients to count | |
+| Past best-before, then missing dates | |
+
+- Counts match the lists they open: dates use the printed date, like the
+  Expiry Management filters.
+- Overdue plans leave out empty batches and food past its use-by date, which
+  has to come out of use instead.
+- If a list can't be loaded, the bell says so and never claims all is clear.
+- It refreshes on page changes (at most every 30 seconds), when the tab is
+  looked at again, after any saved change, when opened, and at midnight in the
+  restaurant's time zone. It doesn't poll, so another person's change shows at
+  the next of these.
+- `GET /api/notifications` works everything out in `src/lib/notifications`.
+  There is no migration, email or push.
+- Tests: `tests/dashboard/notifications.test.ts` in `npm run test:inventory`,
+  and who sees what in `npm run test:team:integration`.

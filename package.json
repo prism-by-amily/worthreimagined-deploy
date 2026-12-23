@@ -10,7 +10,7 @@
     "test:css-hmr": "node --experimental-transform-types --test tests/css-hmr.test.mjs",
     "test:auth": "node --experimental-transform-types --test tests/auth/client-session.test.mjs tests/auth/security-headers.test.mjs tests/auth/sql-safety.test.mjs && node --conditions=react-server --experimental-transform-types --test tests/auth/verification.test.mjs tests/auth/verification-context.test.mjs",
     "test:neon": "node scripts/test-neon.ts",
-    "test:inventory": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/inventory/unit.test.ts tests/inventory/csv-import.test.ts tests/inventory/expiry-management.test.ts tests/inventory/expiry-actions.test.ts tests/inventory/redistribution.test.ts tests/dashboard/horizon.test.ts tests/accounts/accounts.test.ts tests/accounts/permissions.test.ts tests/accounts/team-input.test.ts",
+    "test:inventory": "node --experimental-transform-types --import ./tests/inventory/register.mjs --test tests/inventory/unit.test.ts tests/inventory/csv-import.test.ts tests/inventory/expiry-management.test.ts tests/inventory/expiry-actions.test.ts tests/inventory/redistribution.test.ts tests/dashboard/horizon.test.ts tests/dashboard/notifications.test.ts tests/accounts/accounts.test.ts tests/accounts/permissions.test.ts tests/accounts/team-input.test.ts",
     "test:inventory:integration": "node scripts/inventory-dev.mjs integration",
     "dev:inventory": "node scripts/inventory-dev.mjs dev",
     "dev": "node scripts/build-pwa.ts && next dev --webpack",
