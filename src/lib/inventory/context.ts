@@ -48,13 +48,26 @@ export async function activeContext(area: Area, requireWrite=false) {
   // Someone still on a manager's temporary password works only after replacing it.
   const profile=await getDb().accountProfile.findUnique({where:{userId:user.id},select:{passwordChangeRequired:true}});
   if(profile?.passwordChangeRequired) throw new InventoryError(403,"Choose your own password before continuing.",{password:"CHANGE_REQUIRED"});
-  const selected=(await cookies()).get(LOCATION_COOKIE)?.value;
-  const id=selected && UUID.test(selected) ? selected : await onlyLocation(user.id);
-  if(!id) throw new InventoryError(409,"Choose a restaurant location first.");
-  const context=await locationContext(user.id,id);
+  const context=await chosenLocation(user.id);
   requireArea(context, area);
   if(requireWrite && !context.canRegisterStock) throw new InventoryError(403,"You do not have permission to register stock at this location.");
   return context;
+}
+
+/**
+ * The saved restaurant, if this user can open it. The cookie outlives sign-out,
+ * so it may belong to another account: then it counts as not chosen, which is
+ * also what the page header shows (`getInventoryBootstrap`).
+ */
+async function chosenLocation(userId: string) {
+  const saved = (await cookies()).get(LOCATION_COOKIE)?.value;
+  if (saved && UUID.test(saved)) {
+    try { return await locationContext(userId, saved); }
+    catch (error) { if (!(error instanceof InventoryError && error.status === 404)) throw error; }
+  }
+  const id = await onlyLocation(userId);
+  if (!id) throw new InventoryError(409, "Choose a restaurant location first.");
+  return locationContext(userId, id);
 }
 
 /** Someone with a single restaurant never has to choose it, e.g. new staff. */
