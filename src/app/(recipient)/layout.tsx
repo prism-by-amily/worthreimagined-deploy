@@ -15,7 +15,7 @@ async function RecipientShell({ children }: { children: ReactNode }) {
   const who = profile.recipientType === "CHARITY" ? profile.charityName : user.name || user.email;
   return <div className={styles.shell}>
     <header className={styles.header}>
-      <Brand withIcon />
+      <Brand />
       <div className={styles.account}><span><strong>{who}</strong><small>{profile.recipientType === "CHARITY" ? "Charity account" : "Individual account"}</small></span><SignOut className={styles.signOut} /></div>
     </header>
     <main id="main" className={styles.main}>{children}</main>

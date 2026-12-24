@@ -15,7 +15,7 @@ export function Topbar({ user, bootstrap, mobileOpen, onOpenNavigation, onAddSto
 }) {
   return (
     <header className="app-topbar">
-      <div className="app-topbar-brand"><button type="button" className="app-icon-button app-mobile-menu" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={mobileOpen} aria-controls="mobile-sidebar" onClick={onOpenNavigation}><Menu size={21} aria-hidden="true" /></button><Brand withIcon /></div>
+      <div className="app-topbar-brand"><button type="button" className="app-icon-button app-mobile-menu" aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={mobileOpen} aria-controls="mobile-sidebar" onClick={onOpenNavigation}><Menu size={21} aria-hidden="true" /></button><Brand /></div>
       <div className="app-topbar-search"><GlobalSearch /></div>
       <div className="app-topbar-location"><LocationSelector locations={bootstrap.locations} selectedId={bootstrap.selectedId} onSelect={onSelectLocation} loading={selectionBusy} error={selectionError} available={bootstrap.available} /></div>
       <div className="app-topbar-actions" role="group" aria-label="Stock tools" aria-describedby="stock-action-availability">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { Logo } from "@/components/brand";
 
 export default function Home() {
   return (
@@ -10,7 +11,7 @@ export default function Home() {
       </header>
       <main id="main" className="minimal-home-main premium-home-main">
         <div className="premium-home-identity">
-          <h1><span className="premium-home-worth">worth</span><span className="premium-home-reimagined">Reimagined</span></h1>
+          <h1><Logo alt="Worth Reimagined" className="premium-home-logo" /></h1>
           <Link href="/auth/sign-up" className="premium-home-start">Get started <ArrowUpRight size={16} strokeWidth={1.5} aria-hidden="true" /></Link>
         </div>
       </main>

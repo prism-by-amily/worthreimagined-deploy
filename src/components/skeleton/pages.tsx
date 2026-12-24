@@ -85,7 +85,7 @@ export function OffersSkeleton() {
 }
 
 export function OffersShellSkeleton() {
-  return <div className={offers.shell}><header className={offers.header}><Brand withIcon /><div className={offers.account} aria-hidden="true"><Bone w={92} h={40} r={99} /></div></header><main id="main" className={offers.main}><OffersSkeleton /></main></div>;
+  return <div className={offers.shell}><header className={offers.header}><Brand /><div className={offers.account} aria-hidden="true"><Bone w={92} h={40} r={99} /></div></header><main id="main" className={offers.main}><OffersSkeleton /></main></div>;
 }
 
 export function ContainerSkeleton() {

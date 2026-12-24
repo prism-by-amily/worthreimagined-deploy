@@ -301,7 +301,9 @@ Colours reuse the existing emerald primary and semantic CSS variables. No new
 dependencies are required.
 
 Interface text uses the bundled Manrope variable font through `next/font/local`,
-including dashboard headings. The existing serif wordmark is preserved. Font
+including dashboard headings. The logo is
+`public/icons/logo.svg`, with its Inter letters drawn as shapes so no extra font is
+needed. `node scripts/generate-icons.ts` redraws the matching app icons. Font
 files and the SIL Open Font License are in `src/app/fonts`; font loading does not
 require Google requests at runtime or during builds.
 

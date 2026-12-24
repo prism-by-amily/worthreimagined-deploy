@@ -43,7 +43,7 @@ export function AppShellSkeleton({ expanded = false }: { expanded?: boolean }) {
   const Page = pages[path] ?? recordPages.find(([pattern]) => pattern.test(path))?.[1] ?? PageSkeleton;
   return <div className="app-shell" data-sidebar={expanded ? "expanded" : "collapsed"}>
     <header className="app-topbar">
-      <div className="app-topbar-brand"><span className="app-icon-button app-mobile-menu" aria-hidden="true"><Menu size={21} /></span><Brand withIcon /></div>
+      <div className="app-topbar-brand"><span className="app-icon-button app-mobile-menu" aria-hidden="true"><Menu size={21} /></span><Brand /></div>
       <div className="app-topbar-search" aria-hidden="true"><span className={`app-search-trigger ${bones.control}`} /></div>
       <div className="app-topbar-location" aria-hidden="true"><span className={`app-location ${bones.control}`}><Bone w={190} h={1} /></span></div>
       <div className="app-topbar-actions" aria-hidden="true"><Button disabled tabIndex={-1} className={bones.control}><Plus size={17} />Add stock</Button><Button disabled tabIndex={-1} className={`app-scan-stock ${bones.control}`}><ScanQrCode size={18} /><span>Scan QR</span></Button></div>
