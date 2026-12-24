@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /** The logo's letters are drawn as shapes, so it looks the same without the Inter font. */
 export function Logo({ alt = "", className }: { alt?: string; className?: string }) {
-  return <Image src="/icons/logo.svg" width={655} height={317} alt={alt} className={className} loading="eager" unoptimized />;
+  return <Image src="/icons/logo.svg" width={680} height={317} alt={alt} className={className} loading="eager" unoptimized />;
 }
 
 export function Brand({ className }: { className?: string }) {
