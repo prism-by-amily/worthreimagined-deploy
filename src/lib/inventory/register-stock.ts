@@ -10,6 +10,7 @@ import { InventoryError } from "./errors";
 import { stockVerification } from "./stock-checks";
 import { batchQuantities } from "./quantities";
 import { confirmDelivery } from "@/lib/allergens/batches";
+import { closeExpected } from "@/lib/suppliers/expected-service";
 import type { RegistrationInput, RegistrationResult } from "./types";
 
 function canonicalJson(value: unknown): string {
@@ -81,6 +82,7 @@ export async function registerStock(context: InventoryContext, input: Registrati
           if (q.quarantined.gt(0)) buckets.add("QUARANTINED");
         }
         const receipt = await tx.stockReceipt.create({ data: { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId, supplierId: supplier.id, receivedAt: new Date(input.receivedAt), recordedAt: now, recordedBy: fresh.userId, invoiceReference: input.invoiceReference, notes: input.notes, acceptanceSummary: buckets.size === 1 ? [...buckets][0] : "PARTIAL" } });
+        if (input.expectedDeliveryId) await closeExpected(tx, fresh, input.expectedDeliveryId, receipt);
         const draftProducts = new Map<string, Product>();
         for (const batch of input.batches) {
           const draftKey = "draft" in batch.product ? canonicalJson(batch.product.draft) : null;

@@ -97,11 +97,11 @@ function parseBatch(input:unknown):BatchInput {
 }
 
 export function parseRegistration(input:unknown):RegistrationInput {
-  const v=object(input,["expectedLocationId","supplier","receivedAt","invoiceReference","notes","batches"]);
+  const v=object(input,["expectedLocationId","supplier","receivedAt","invoiceReference","notes","batches","expectedDeliveryId"]);
   if(!Array.isArray(v.batches)||v.batches.length<1||v.batches.length>20) throw new InventoryError(422,"Register between 1 and 20 batches per receipt.");
   const receivedAt=text(v.receivedAt,"received time",50,true)!;
   try { Temporal.Instant.from(receivedAt); } catch { throw new InventoryError(422,"Received time must include an explicit timezone offset."); }
   const batches=v.batches.map(parseBatch);
   if(batches.reduce((n,b)=>n+(b.acceptedContainerCount??0)+(b.quarantinedContainerCount??0),0)>2000) throw new InventoryError(422,"Register at most 2000 retained containers per receipt.");
-  return {expectedLocationId:uuid(v.expectedLocationId),supplier:reference(v.supplier,parseSupplier),receivedAt:new Date(receivedAt).toISOString(),invoiceReference:text(v.invoiceReference,"invoice reference",150),notes:text(v.notes,"notes",3000),batches};
+  return {expectedLocationId:uuid(v.expectedLocationId),supplier:reference(v.supplier,parseSupplier),receivedAt:new Date(receivedAt).toISOString(),invoiceReference:text(v.invoiceReference,"invoice reference",150),notes:text(v.notes,"notes",3000),batches,...(v.expectedDeliveryId?{expectedDeliveryId:uuid(v.expectedDeliveryId,"expected delivery")}:{})};
 }

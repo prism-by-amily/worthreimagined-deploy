@@ -217,7 +217,7 @@ async function main(){
   const csv=["product_name,tracking_mode,unit,quantity_per_container,quantity,batch_number,best_before,storage_type,supplier,invoice_reference,purchase_price,price_basis",
     `Orange juice A,PACKAGED,L,1,3,CSV-OJ,${date(5)},AMBIENT,Supplier A,CSV-${runId},1.20,PER_CONTAINER`,
     `${csvProductName},BULK,KG,,5,CSV-FLOUR,${date(20)},AMBIENT,Supplier A,CSV-${runId},2,PER_UNIT`].join("\n");
-  const csvBody={action:"preview",expectedLocationId:a.locationId,csv,mapping:detectCsvMapping(readStockCsv(csv).headers),defaults:{supplierName:"",receivedAt:new Date().toISOString(),storageLocationId:"",quarantineStorageLocationId:"",packagingCondition:"INTACT",dateFormat:"ISO"}};
+  const csvBody={action:"preview",expectedLocationId:a.locationId,csv,mapping:detectCsvMapping(readStockCsv(csv).headers),defaults:{supplierId:a.supplierId,expectedDeliveryId:"",receivedAt:new Date().toISOString(),storageLocationId:"",quarantineStorageLocationId:"",packagingCondition:"INTACT",dateFormat:"ISO"}};
   const csvBefore=await snapshot();
   const checkedCsv=await ok(owner,"/api/stock-imports","POST",csvBody);
   assert.equal(checkedCsv.preview.errors.length,0);assert.equal(checkedCsv.preview.items.length,2);assert(checkedCsv.preview.reviewToken);

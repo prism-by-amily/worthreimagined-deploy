@@ -16,6 +16,7 @@ import { StockRegisteredToast } from "./stock-registered-toast";
 import { validateStockFields } from "./client-validation";
 import { StorageSetup } from "./location-setup";
 import { inventoryRequest, InventoryRequestError, messageFor } from "./client-api";
+import { ExpectedChoice, useExpectedChoice } from "@/components/suppliers/expected-choice";
 import { AllergenLine } from "@/components/allergens/allergen-line";
 import styles from "./stock-form.module.css";
 
@@ -82,6 +83,7 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
   const submittedPayload = useRef<RegistrationInput | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const locked = status === "pending" || status === "uncertain";
+  const expected = useExpectedChoice(location, supplier && "id" in supplier ? supplier.id : null, receivedAt);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -155,7 +157,7 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
         }
         if (!product || !supplier) throw new Error("Select or register both a product and a supplier.");
         if (rows.some((row) => !row.received.trim() || !row.accepted.trim())) throw new Error("Complete the received and accepted quantity for every batch.");
-        payload = parseRegistration({ expectedLocationId: location.id, supplier, receivedAt: localReceivedAt(receivedAt, location.timeZone), invoiceReference: invoice || null, notes: notes || null, batches: rows.map((row) => toBatch(row, product, allergens)) });
+        payload = parseRegistration({ expectedLocationId: location.id, supplier, receivedAt: localReceivedAt(receivedAt, location.timeZone), invoiceReference: invoice || null, notes: notes || null, batches: rows.map((row) => toBatch(row, product, allergens)), expectedDeliveryId: expected.value || null });
       }
       if (!key.current) key.current = crypto.randomUUID();
     } catch (cause) { showError(messageFor(cause), cause instanceof InventoryError ? cause.fields : {}); return; }
@@ -166,13 +168,13 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
       setResult(registered); setStatus("success"); onDirtyChange(false); router.refresh();
     } catch (cause) {
       showError(messageFor(cause));
-      if (cause instanceof InventoryRequestError && cause.status < 500) { setFieldErrors(cause.fields); setStatus("idle"); submittedPayload.current = null; }
+      if (cause instanceof InventoryRequestError && cause.status < 500) { setFieldErrors(cause.fields); setStatus("idle"); submittedPayload.current = null; expected.reload(); }
       else setStatus("uncertain");
     }
   }
 
   function reset() {
-    setProduct(null); setSupplier(null); setRows([newBatch("batch-0")]); defaults.current = null; nextRow.current = 1;
+    setProduct(null); setSupplier(null); expected.clear(); expected.reload(); setRows([newBatch("batch-0")]); defaults.current = null; nextRow.current = 1;
     setReceivedAt(""); setInvoice(""); setNotes(""); setResult(null); setError(""); setStatus("idle"); setFieldErrors({}); setValidationAttempted(false); setTemperatureRequired(false); key.current = null; submittedPayload.current = null; onDirtyChange(false);
   }
 
@@ -214,6 +216,7 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
           <Field label={`Received date and time (${location.timeZone})`}><input type="datetime-local" required value={receivedAt} onChange={(event) => { setReceivedAt(event.target.value); dirty(); }} /><span className={styles.hint}>Times are interpreted in the restaurant timezone.</span></Field>
           <div className={styles.inline}><Button type="button" variant="outline" onClick={() => { setReceivedAt(localNow(location.timeZone)); dirty(); }}>Use current time</Button></div>
           <SupplierPicker value={supplier} onChange={(value) => { setSupplier(value); dirty(); }} disabled={locked} selectionError={validationAttempted && !supplier ? "Select a supplier or enter a new supplier’s details." : undefined} />
+          <ExpectedChoice choice={expected} supplierChosen={Boolean(supplier && "id" in supplier)} onChange={dirty} />
         </div>
           {storageError && <p className={styles.error} role="alert">{storageError}</p>}
           {!storage.length && <p className={`${styles.notice} ${styles.tools}`}>Storage is optional. You can register stock without assigning a storage location.</p>}

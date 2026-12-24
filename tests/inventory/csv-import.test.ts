@@ -9,8 +9,8 @@ import type { InventoryContext } from "@/lib/inventory/context";
 import type { StorageOption } from "@/lib/inventory/types";
 
 const locationId = "22222222-2222-4222-8222-222222222222", storageId = "44444444-4444-4444-8444-444444444444";
-const defaults: CsvDefaults = { supplierName: "Wholesale", receivedAt: "2026-12-07T10:00:00Z", storageLocationId: storageId, quarantineStorageLocationId: "", packagingCondition: "INTACT", dateFormat: "ISO" };
-const refs = { supplier: { draft: { name: "Wholesale", accountReference: null, email: null, phone: null } }, storageId, quarantineId: storageId };
+const defaults: CsvDefaults = { supplierId: "55555555-5555-4555-8555-555555555555", expectedDeliveryId: "", receivedAt: "2026-12-07T10:00:00Z", storageLocationId: storageId, quarantineStorageLocationId: "", packagingCondition: "INTACT", dateFormat: "ISO" };
+const refs = { supplier: { id: defaults.supplierId }, storageId, quarantineId: storageId };
 const base = { productName: "Olive oil", trackingMode: "PACKAGED", unit: "L", quantityPerContainer: "1", quantity: "10", manufacturerBatchNumber: "OIL-001", bestBefore: "2027-01-31", storageType: "AMBIENT" };
 function convert(changes: Record<string, string> = {}, overrides: Partial<CsvDefaults> = {}) {
   const v = { ...base, ...changes };

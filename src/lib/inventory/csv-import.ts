@@ -2,7 +2,7 @@ import { Temporal } from "@js-temporal/polyfill";
 import { InventoryError } from "./errors";
 import { Decimal, unitInfo } from "./quantities";
 import { choice, parseProduct, parseRegistration } from "./validation";
-import type { BatchInput, ProductDraft, ReferenceOrDraft, RegistrationInput, StorageOption, SupplierDraft } from "./types";
+import type { BatchInput, ProductDraft, RegistrationInput, StorageOption } from "./types";
 
 export const CSV_MAX_BYTES = 100_000;
 export const CSV_MAX_ROWS = 20;
@@ -27,8 +27,9 @@ export const csvFields = {
   dispositionReason: ["Disposition reason", "rejection reason", "quarantine reason"], qualityReviewNote: ["Quality review note"],
   quantityQuality: ["Quantity quality"], price: ["Purchase price", "price", "unit price", "cost"],
   costBasis: ["Price basis", "cost basis"], currency: ["Currency"],
+  // Only compared with the supplier someone chose. A file never picks or creates one.
   supplierName: ["Supplier", "supplier name", "vendor"], supplierAccount: ["Supplier account", "account reference"],
-  supplierEmail: ["Supplier email"], supplierPhone: ["Supplier phone"], invoiceReference: ["Invoice reference", "invoice", "invoice number", "delivery note"],
+  invoiceReference: ["Invoice reference", "invoice", "invoice number", "delivery note"],
   receivedAt: ["Received at", "received date", "delivery date"], notes: ["Notes", "delivery notes"],
   manufacturerOpeningInstructions: ["Opening instructions", "manufacturer opening instructions"],
   openingLifeHours: ["Opening life hours", "shelf life after opening hours"],
@@ -40,7 +41,7 @@ export type CsvField = keyof typeof csvFields;
 export type CsvMapping = Partial<Record<CsvField, string>>;
 export type CsvTable = { headers: string[]; rows: string[][] };
 export type CsvDefaults = {
-  supplierName: string; receivedAt: string; storageLocationId: string; quarantineStorageLocationId: string;
+  supplierId: string; expectedDeliveryId: string; receivedAt: string; storageLocationId: string; quarantineStorageLocationId: string;
   packagingCondition: BatchInput["packagingCondition"]; dateFormat: "ISO" | "DMY";
 };
 export type CsvImportRequest = { action: "preview" | "import"; expectedLocationId: string; csv: string; mapping: CsvMapping; defaults: CsvDefaults; reviewToken?: string; deliveryChecked?: boolean };
@@ -114,7 +115,7 @@ export function csvValues(table: CsvTable, mapping: CsvMapping, row: string[]): 
   return Object.fromEntries(Object.entries(mapping).filter(([, column]) => column).map(([field, column]) => [field, row[table.headers.indexOf(column!)]]));
 }
 type Values = ReturnType<typeof csvValues>;
-export type CsvRowReferences = { product?: { id: string; draft: ProductDraft }; supplier: ReferenceOrDraft<SupplierDraft>; storageId: string | null; quarantineId: string | null };
+export type CsvRowReferences = { product?: { id: string; draft: ProductDraft }; supplier: { id: string }; storageId: string | null; quarantineId: string | null };
 
 function enumValue(value: string, aliases: Record<string, string> = {}) { return aliases[normalise(value)] ?? value.trim().toUpperCase().replace(/[ -]+/g, "_"); }
 function calendarDate(value: string, format: CsvDefaults["dateFormat"]) {

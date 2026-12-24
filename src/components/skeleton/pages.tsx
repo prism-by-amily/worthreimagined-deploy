@@ -6,6 +6,7 @@ import labels from "@/components/inventory/container-labels.module.css";
 import offers from "@/components/offers/offers.module.css";
 import team from "@/components/team/team.module.css";
 import allergens from "@/components/allergens/allergens.module.css";
+import suppliers from "@/components/suppliers/suppliers.module.css";
 import shared from "@/components/stock/stock.module.css";
 import { Bone, HeadingBones, Lines, Loading, skeletonStyles as bones, times } from "./skeleton";
 
@@ -58,6 +59,17 @@ export function ProductAllergensSkeleton() {
       <div className={allergens.panel}><Lines w={240} small="70%" h={18} /><ul className={allergens.batches}>{times(3).map(row => <li key={row}><Lines w={150} small={230} /><Bone w={110} h={20} /></li>)}</ul></div>
     </div>
     <div className={allergens.side}><div className={allergens.panel}><Lines w={170} small="90%" h={18} /><Bone w={120} h={46} r={12} /></div><div className={allergens.panel}><Bone w={110} h={18} />{times(2).map(row => <Lines key={row} w="85%" small="55%" />)}</div></div>
+  </div></Loading></div>;
+}
+
+export function SupplierSkeleton() {
+  return <div className={suppliers.page}><HeadingBones /><Loading label="Loading this supplier…"><div className={suppliers.layout}>
+    <div className={`${allergens.main} ${suppliers.middle}`}>
+      <div className={allergens.panel}><Lines w={190} small={300} h={18} /></div>
+      <div className={allergens.panel}><Lines w={130} small={190} h={18} /><div className={suppliers.facts}>{times(3).map(fact => <Lines key={fact} w={90} small={120} h={24} />)}</div></div>
+      <div className={allergens.panel}><Bone w={110} h={18} /><ul className={suppliers.deliveries}>{times(3).map(row => <li key={row}><Bone w={180} h={13} /><div className={suppliers.item}><Lines w={150} small={210} /></div></li>)}</ul></div>
+    </div>
+    <div className={`${allergens.side} ${suppliers.top}`}><div className={allergens.panel}><Lines w={150} small="70%" h={18} />{times(2).map(row => <Lines key={row} w="75%" small="35%" />)}<Bone w={150} h={46} r={12} /></div><div className={allergens.panel}><Lines w={200} small="90%" h={18} /><Bone w={150} h={46} r={12} /></div></div>
   </div></Loading></div>;
 }
 

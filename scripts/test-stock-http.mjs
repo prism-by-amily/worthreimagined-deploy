@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-if(process.env.WORTH_STOCK_TEST_BRANCH!=='br-cold-star-bjor2qkc')throw new Error('Run through the guarded synthetic branch runner.');
+if(process.env.WORTH_STOCK_TEST_BRANCH!=='br-cold-rain-bj6nklai')throw new Error('Run through the guarded synthetic branch runner.');
 const email=process.env.WORTH_STOCK_HTTP_EMAIL,password=process.env.WORTH_STOCK_HTTP_PASSWORD;
 if(!email||!password)throw new Error('Set WORTH_STOCK_HTTP_EMAIL and WORTH_STOCK_HTTP_PASSWORD for a verified synthetic branch user assigned to synthetic inventory.');
 const base='http://127.0.0.1:3220';

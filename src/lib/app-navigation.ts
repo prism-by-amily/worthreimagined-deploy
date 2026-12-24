@@ -17,7 +17,7 @@ export const navigationGroups: readonly NavGroup[] = [
     { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, available: true, area: "dashboard" },
   ] },
   { heading: "Stock in", items: [
-    { label: "Suppliers", href: "/suppliers", icon: Handshake, available: false, area: "catalogue" },
+    { label: "Suppliers", href: "/suppliers", icon: Handshake, available: true, area: "catalogue" },
     { label: "Inventory", staffLabel: "Deliveries", href: "/inventory", icon: Package, available: true, area: "deliveries" },
     { label: "Allergens", href: "/allergens", icon: Wheat, available: true, area: "catalogue" },
     { label: "Smart Labels", href: "/smart-labels", icon: QrCode, available: false, area: "inventory" },

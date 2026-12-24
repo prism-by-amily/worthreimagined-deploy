@@ -15,7 +15,7 @@ import { parseOfferInput } from "@/lib/redistribution/offers";
 import { listPublicOffers } from "@/lib/redistribution/public";
 import { createOffer, deleteOffer, listCandidates, listOffers, restoreOffer } from "@/lib/redistribution/service";
 
-if (process.env.WORTH_ACCOUNT_TEST_BRANCH !== "br-cold-star-bjor2qkc" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-curly-cherry-bje2gs7w")) throw new Error("Only run this test on the isolated synthetic branch.");
+if (process.env.WORTH_ACCOUNT_TEST_BRANCH !== "br-cold-rain-bj6nklai" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-calm-moon-bjxk2wdd")) throw new Error("Only run this test on the isolated synthetic branch.");
 const db = getDb();
 const run = randomUUID().slice(0, 8), owner = `allergen-owner-${run}`, staff = `allergen-staff-${run}`;
 const pass = (step: string) => console.log(`PASS ${step}`);

@@ -2,6 +2,7 @@ import { Bone, Lines, Loading, skeletonStyles as bones, times } from "@/componen
 import allergens from "@/components/allergens/allergens.module.css";
 import expiry from "@/components/expiry/expiry.module.css";
 import redistribution from "@/components/redistribution/redistribution.module.css";
+import suppliers from "@/components/suppliers/suppliers.module.css";
 import outlook from "./outlook.module.css";
 import surplus from "./surplus.module.css";
 import shared from "./stock.module.css";
@@ -44,6 +45,13 @@ export function OutlookSkeleton({ kind, label, selects }: { kind: ListKind; labe
     <div className={`${outlook.tiles} ${lists[kind].tilesClass}`}>{times(lists[kind].tiles).map(tile => <TileBone key={tile} first={!tile} />)}</div>
     <div className={outlook.panel}><ControlBones selects={selects} /><OutlookRowsSkeleton kind={kind} label="" /></div>
   </Loading>;
+}
+
+export function SuppliersSkeleton() {
+  return <Loading label="Loading your suppliers…"><div className={allergens.panel}><Lines w={190} small={300} h={18} /></div><div className={outlook.panel}><ControlBones selects={1} />
+    <div className={`${outlook.columns} ${suppliers.columns}`}>{["Supplier", "Contact", "Last delivery here", "Deliveries", "Problems"].map(text => <span key={text}>{text}</span>)}</div>
+    <ul>{times(6).map(row => <li key={row}><div className={`${outlook.row} ${suppliers.row}`} style={{ cursor: "default" }}><Lines className={outlook.name} w={`${72 - row % 3 * 12}%`} /><Lines className={suppliers.contact} w="80%" /><Bone w={84} h={14} /><Bone w={24} h={14} /><Bone w={90} h={14} /></div></li>)}</ul>
+  </div></Loading>;
 }
 
 export function SurplusSkeleton() {
