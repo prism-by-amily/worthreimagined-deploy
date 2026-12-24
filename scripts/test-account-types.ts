@@ -13,7 +13,7 @@ import { parseOfferInput } from "@/lib/redistribution/offers";
 import { cancelOffer, createOffer } from "@/lib/redistribution/service";
 import { listPublicOffers } from "@/lib/redistribution/public";
 
-if (process.env.WORTH_ACCOUNT_TEST_BRANCH !== "br-cold-star-bjor2qkc" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-curly-cherry-bje2gs7w")) throw new Error("Only run this test on the isolated synthetic branch.");
+if (process.env.WORTH_ACCOUNT_TEST_BRANCH !== "br-cold-rain-bj6nklai" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-calm-moon-bjxk2wdd")) throw new Error("Only run this test on the isolated synthetic branch.");
 const db = getDb();
 /** Offers need a checked label, so this batch's is read first. */
 async function checkLabel(context: InventoryContext, productId: string, batchId: string) {

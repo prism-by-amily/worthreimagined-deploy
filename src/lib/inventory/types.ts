@@ -37,6 +37,8 @@ export type BatchInput = {
 export type RegistrationInput = {
   expectedLocationId: string; supplier: ReferenceOrDraft<SupplierDraft>;
   receivedAt: string; invoiceReference: string | null; notes: string | null; batches: BatchInput[];
+  /** The expected delivery this one fulfils. Left out, not null, so earlier saved requests still match on a retry. */
+  expectedDeliveryId?: string;
 };
 export type LocationOption = { id: string; name: string; organisationId: string; organisationName: string; timeZone: string; currency: string; access: "MANAGER" | "STAFF"; canRegisterStock: boolean; canManage: boolean };
 export type InventoryBootstrap = { available: boolean; locations: LocationOption[]; selectedId: string; organisations: { id: string; name: string; role: string }[] };
@@ -45,4 +47,6 @@ export type DeliveryAllergens = { checkId: string; status: "VERIFIED"; label: Al
 export type ProductOption = ProductDraft & { id: string; allergenCheck?: DeliveryAllergens | null };
 export type OpeningRuleInput = Pick<ProductDraft, "manufacturerOpeningInstructions" | "openingLifeHours" | "openingRuleVerification" | "afterOpeningStorageType" | "afterOpeningStorageInstructions" | "openingRuleEvidence">;
 export type StorageOption = { id: string; name: string; type: StorageType; quarantine: boolean };
-export type RegistrationResult = { receiptId: string; batchIds: string[]; batchCodes: string[]; containerCount: number; replayed: boolean };
+export type RegistrationResult = { receiptId: string; batchIds: string[]; batchCodes: string[]; containerCount: number; replayed: boolean;
+  /** Managers only: which delivery an already imported file belongs to. */
+  original?: { supplier: { id: string; name: string }; recordedAt: string } };

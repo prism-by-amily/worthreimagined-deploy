@@ -541,8 +541,8 @@ References: [Next.js PWA guidance](https://nextjs.org/docs/app/guides/progressiv
 **Add stock** opens with **Upload CSV** selected. Staff can switch to **Enter manually**;
 unsaved drafts are preserved in both methods until the restaurant changes. Upload a
 UTF-8 `.csv` file for one supplier delivery (up to 20 stock rows, 100 KB), check the
-automatically matched columns, supply any shared delivery details, and preview the
-stock. Confirm the actual delivery checks, then choose **Import stock**. All rows
+automatically matched columns, choose the supplier, supply any shared delivery
+details, and preview the stock. Confirm the actual delivery checks, then choose **Import stock**. All rows
 must be valid before anything is saved. The existing registration transaction creates
 the receipt, catalogue records as needed, batches, containers and movements together.
 The importer adds no tables. Migration `20261207120000_optional_stock_storage` enables optional storage assignment.
@@ -558,8 +558,15 @@ unit (`G`, `KG`, `ML`, `L`, `EACH`) and storage type (`AMBIENT`, `CHILLED`, `FRO
 Packaged products also need quantity per container. Existing products are matched
 by exact barcode, or an unambiguous exact name/brand if no barcode is supplied; the
 catalogue supplies missing product defaults. Ambiguous matches require correction.
-Supplier names match existing suppliers in the current organisation; new names are
-created only when the import commits.
+
+**The supplier is chosen from a list**, by name and account number. A file never
+picks one silently and never creates one:
+- If the file's supplier matches exactly one in the list, it is selected for you
+  and the form says so. Upload another file and the choice starts again.
+- If the file names someone else, or another account number, the preview warns you
+  and you can still go ahead. A file that names two suppliers is refused.
+- Managers can add a missing supplier without leaving the form. Staff are told to
+  ask a manager.
 
 Each row describes one batch and includes its received quantity and manufacturer
 batch number (or missing-batch explanation). `quantity` means container count for
@@ -585,7 +592,8 @@ be accepted; otherwise quarantine it or complete catalogue setup using manual en
 The server reparses the CSV and rechecks permissions, catalogue matches and the
 review token at import. Parsed-file fingerprints reuse the existing stock-registration
 idempotency records: repeating the same file in the same restaurant, including after
-a timeout or concurrent upload, returns the original receipt. This does not identify
+a timeout or concurrent upload, returns the original receipt, even if another supplier
+is chosen the second time. Managers are told which supplier it was added under. This does not identify
 a changed/re-exported file as the same delivery; check invoice references before
 importing a revised supplier export. CSV files and preview data are not persisted.
 
@@ -848,7 +856,7 @@ later release. Apply the migration before deploying this code.
 - **Unit:** `tests/accounts/permissions.test.ts` and
   `tests/accounts/team-input.test.ts`, both in `npm run test:inventory`.
 - **Integration:** `npm run test:team:integration` runs
-  `scripts/test-team-roles.ts` on the synthetic branch (expires 2026-12-23
+  `scripts/test-team-roles.ts` on the synthetic branch (expires 2027-01-06
   18:00 UTC). It creates real `example.com` logins on that branch's Neon Auth.
 
 ## Notifications (the bell)
@@ -934,5 +942,86 @@ until its label is checked**. Apply the migration before deploying this code.
 **Tests**
 - **Unit:** `tests/inventory/allergens.test.ts`, in `npm run test:inventory`.
 - **Integration:** `npm run test:allergens:integration` runs
-  `scripts/test-allergens.ts` on the synthetic branch (expires 2026-12-23
+  `scripts/test-allergens.ts` on the synthetic branch (expires 2027-01-06
   18:00 UTC).
+
+## Suppliers
+
+Managers see who supplies the restaurant, correct contact details, and put every
+product a supplier has changed on allergen hold in one go. Staff keep the
+supplier search in the delivery form and can't open these pages.
+
+**Pages.** `/suppliers` lists expected deliveries, then suppliers with their last delivery and recent
+problems, with search and an Active / Archived filter. `/suppliers/[id]` has the
+contact details, the last 90 days, deliveries, products delivered here and past
+change reports.
+
+**What belongs where.** Contact details are shared by the whole organisation.
+Deliveries, value and problems are for the selected restaurant only.
+
+**What the figures mean**
+- **Recorded value of deliveries** isn't what was paid: it includes rejected
+  food, and the app doesn't record credits. Each currency has its own total, and
+  items with no price are counted rather than treated as zero.
+- **Problems** are counted per delivered item: rejected, quarantined on arrival,
+  no manufacturer batch number, or a missing or unreadable date. An item marked
+  as not needing a date isn't a problem. There is no score or ranking.
+
+**Expected deliveries.** A manager adds the supplier, date and time by hand, for
+the selected restaurant.
+- The delivery form and CSV import ask which expected delivery is being received.
+  If that supplier has exactly one due on the day it was received, it is
+  selected, and the choice can be changed.
+- Saving the delivery marks it as arrived in the same transaction. The supplier's
+  page then shows when it was expected next to when it arrived.
+- "Late, or not added yet" only means nobody has registered it: the food may
+  already be here.
+- A manager can also mark one as arrived, or remove it. Neither changes stock.
+- Staff see what is due in the delivery form, but can't plan or change it.
+
+**Duplicates and archiving**
+- Names are compared ignoring case, spacing, punctuation and endings such as Ltd
+  or PLC. A similar name is pointed out, never blocked, because two real
+  suppliers can share one. Suppliers can't be merged.
+- Archiving hides a supplier from the delivery form and keeps its history.
+- A delivery that names an archived supplier is refused, so a second copy isn't
+  created. A manager can restore the original. Archived suppliers aren't in the
+  CSV import's list.
+
+**Reporting a change.** The manager writes what the supplier said and ticks the
+affected products, up to 50. Each one goes on hold through the same history as
+[Allergen checks](#allergen-checks), and either all are held or none.
+- A hold covers the product at **every** restaurant and from **every** supplier:
+  all its batches need their labels checking again, and live offers are hidden.
+- A hold doesn't stop the kitchen using the food. Quarantine does that.
+- A report never changes recorded allergens and never confirms a batch. Someone
+  still has to read the new label.
+
+**API**
+
+| Request | Does |
+| --- | --- |
+| `GET /api/suppliers?similar=NAME` | Suppliers with a similar name |
+| `GET /api/suppliers?list=all` | Every supplier in use, for a dropdown |
+| `POST /api/suppliers` | Adds one; 409 names a similar supplier unless `confirmSimilar` is true |
+| `PATCH /api/suppliers/[id]` | Edits, archives or restores; `expectedRevision` rejects stale edits |
+| `POST /api/suppliers/[id]/changes` | Reports a change, with a request key so a retry adds nothing |
+| `GET /api/expected-deliveries` | What is still due at this restaurant (staff too) |
+| `POST /api/expected-deliveries` | Plans one, with a request key |
+| `PATCH /api/expected-deliveries/[id]` | `EDIT`, `ARRIVED` or `CANCEL`, with `expectedRevision` |
+
+**Data.** `20261224090000_suppliers_page` adds `suppliers.revision`,
+`supplier_change_reports` and `supplier_change_report_products`. Triggers make
+both report tables append-only. `20261224120000_expected_deliveries` adds
+`expected_deliveries`; its checks allow a receipt only on an arrived row, and one
+receipt closes at most one. **Apply both migrations before deploying this code**:
+every supplier read selects `revision`, so deliveries fail without it, and the
+suppliers page reads both new tables.
+
+**Tests**
+- **Unit:** `tests/inventory/suppliers.test.ts` and
+  `tests/inventory/expected-deliveries.test.ts`, in `npm run test:inventory`.
+- **Integration:** `npm run test:suppliers:integration` runs
+  `scripts/test-suppliers.ts` on the synthetic branch (expires 2027-01-06
+  18:00 UTC). Run the suites that share this branch one at a time: together they
+  can fail with write conflicts.

@@ -16,7 +16,7 @@ import { recordMovement } from "@/lib/stock/movements";
 import { changeReconciliation, createReconciliation, getReconciliation } from "@/lib/stock/reconciliations";
 import { balances, movementHistory, stockOptions } from "@/lib/stock/queries";
 
-if (process.env.WORTH_ACCOUNT_TEST_BRANCH !== "br-cold-star-bjor2qkc" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-curly-cherry-bje2gs7w")) throw new Error("Only run this test on the isolated synthetic branch.");
+if (process.env.WORTH_ACCOUNT_TEST_BRANCH !== "br-cold-rain-bj6nklai" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-calm-moon-bjxk2wdd")) throw new Error("Only run this test on the isolated synthetic branch.");
 const db = getDb();
 const run = randomUUID().slice(0, 8), origin = "http://localhost:3230";
 const owner = `team-owner-${run}`;

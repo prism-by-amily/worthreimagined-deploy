@@ -85,6 +85,17 @@ async function matchBatches(tx: Tx, fresh: InventoryContext, productId: string, 
   if (rows.length) await tx.batchAllergenCheck.createMany({ data: rows });
 }
 
+type LastCheck = Pick<ProductAllergenCheck, "revision" | "detailsRevision"> | null;
+/** Puts a product on hold: every batch is un-confirmed and its offers are hidden, at every restaurant. */
+export async function recordHold(tx: Tx, fresh: InventoryContext, productId: string, last: LastCheck, hold: { evidence: string; requestKey: string; payloadHash: string }) {
+  const check = await tx.productAllergenCheck.create({ data: {
+    organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId, productId, revision: (last?.revision ?? 0) + 1, detailsRevision: (last?.detailsRevision ?? 0) + 1,
+    status: "ON_HOLD", contains: [], mayContain: [], details: null, ...hold, recordedBy: fresh.userId,
+  } });
+  await tx.product.update({ where: { id: productId }, data: { allergenVerification: "UNVERIFIED" } });
+  return check;
+}
+
 export async function saveProductAllergens(context: InventoryContext, productId: string, input: AllergenInput): Promise<ProductAllergens> {
   const { requestKey, ...content } = input, payloadHash = hash({ productId, ...content });
   return stockTransaction(context, input.expectedLocationId, async (tx, fresh) => {
@@ -103,19 +114,22 @@ export async function saveProductAllergens(context: InventoryContext, productId:
       await matchBatches(tx, fresh, productId, last, input.batches);
       return readProduct(tx, fresh, productId);
     }
-    const hold = input.action === "HOLD", label = hold ? { contains: [], mayContain: [], details: null } : input.label;
-    const unchanged = !hold && last?.status === "VERIFIED" && sameLabel(allergenLabel(last), input.label);
+    if (input.action === "HOLD") {
+      await recordHold(tx, fresh, productId, last, { evidence: input.evidence, requestKey, payloadHash });
+      return readProduct(tx, fresh, productId);
+    }
+    const unchanged = last?.status === "VERIFIED" && sameLabel(allergenLabel(last), input.label);
     const check = await tx.productAllergenCheck.create({ data: {
       organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId, productId, revision: (last?.revision ?? 0) + 1,
       detailsRevision: unchanged ? last.detailsRevision : (last?.detailsRevision ?? 0) + 1,
-      status: hold ? "ON_HOLD" : "VERIFIED", ...label, evidence: input.evidence, requestKey, payloadHash, recordedBy: fresh.userId,
+      status: "VERIFIED", ...input.label, evidence: input.evidence, requestKey, payloadHash, recordedBy: fresh.userId,
     } });
     // The catalogue copy keeps delivery snapshots in step. Nothing reads it to decide whether food is safe to offer.
-    await tx.product.update({ where: { id: productId }, data: hold ? { allergenVerification: "UNVERIFIED" } : {
+    await tx.product.update({ where: { id: productId }, data: {
       allergenVerification: "VERIFIED",
       allergens: allergens.flatMap(({ code, name }) => input.label.contains.includes(code) ? [name] : input.label.mayContain.includes(code) ? [`May contain ${name.toLowerCase()}`] : []),
     } });
-    if (!hold) await matchBatches(tx, fresh, productId, check, input.batches);
+    await matchBatches(tx, fresh, productId, check, input.batches);
     return readProduct(tx, fresh, productId);
   }, "read");
 }

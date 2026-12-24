@@ -19,7 +19,7 @@ export async function inventoryRequest<T>(path: string, options: RequestInit = {
   if (
     /^\/api\/stock\/reconciliations\/[^/]+$/.test(path) && data?.status === "APPROVED" ||
     // Other open tabs may still show food as safe to offer, or as unchecked.
-    /^\/api\/products\/[^/]+\/allergens$/.test(path) ||
+    /^\/api\/products\/[^/]+\/allergens$/.test(path) || /^\/api\/suppliers\/[^/]+\/changes$/.test(path) ||
     path === "/api/stock/movements" || path === "/api/stock-registrations" || path === "/api/stock-imports" && data?.result
   ) announceStockUpdate();
   return data as T;

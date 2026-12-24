@@ -21,7 +21,7 @@ import { parseActionInput } from "@/lib/expiry/actions";
 import { createOffer, listOffers } from "@/lib/redistribution/service";
 import { offerSearch } from "@/lib/redistribution/offers";
 
-if(process.env.WORTH_STOCK_TEST_BRANCH!=="br-cold-star-bjor2qkc"||!new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-curly-cherry-bje2gs7w"))throw new Error("Run only through the guarded schema-only synthetic stock-engine branch script.");
+if(process.env.WORTH_STOCK_TEST_BRANCH!=="br-cold-rain-bj6nklai"||!new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-calm-moon-bjxk2wdd"))throw new Error("Run only through the guarded schema-only synthetic stock-engine branch script.");
 const db=getDb();
 test("stock engine on isolated synthetic restaurant data",async t=>{
  const run=randomUUID(),owner=`synthetic-owner-${run}`,member=`synthetic-staff-${run}`,reader=`synthetic-reader-${run}`;

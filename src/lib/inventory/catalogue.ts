@@ -7,6 +7,7 @@ import { InventoryError } from "./errors";
 import { normaliseName, unitInfo } from "./quantities";
 import { allergenLabel } from "@/lib/allergens/allergens";
 import { currentChecks, type AllergenCheck } from "@/lib/allergens/batches";
+import { archivedMatch, archivedMessage } from "@/lib/suppliers/suppliers";
 import type { DeliveryAllergens } from "./types";
 
 function deliveryAllergens(check:AllergenCheck|undefined):DeliveryAllergens|null {
@@ -25,7 +26,11 @@ export async function createProduct(tx:Prisma.TransactionClient,context:Inventor
   return tx.product.create({data:{...fields,categoryId,allergens:draft.allergens ?? Prisma.DbNull,organisationId:context.organisationId,normalisedName:normaliseName(draft.name),createdBy:context.userId,openingRuleVerifiedAt:draft.openingRuleVerification === "VERIFIED" ? new Date() : null,openingRuleVerifiedBy:draft.openingRuleVerification === "VERIFIED" ? context.userId : null,safetyVerifiedAt:safetyVerified?new Date():null,safetyVerifiedBy:safetyVerified?context.userId:null}});
 }
 export async function createSupplier(tx:Prisma.TransactionClient,context:InventoryContext,draft:SupplierDraft) {
-  return tx.supplier.create({data:{...draft,organisationId:context.organisationId,normalisedName:normaliseName(draft.name),createdBy:context.userId}});
+  const normalisedName=normaliseName(draft.name);
+  // Adding an archived supplier again would split its history without anyone noticing.
+  const archived=archivedMatch(draft,await tx.supplier.findMany({where:{organisationId:context.organisationId,normalisedName},select:{name:true,normalisedName:true,accountReference:true,archivedAt:true}}));
+  if(archived) throw new InventoryError(409,archivedMessage(archived.name));
+  return tx.supplier.create({data:{...draft,organisationId:context.organisationId,normalisedName,createdBy:context.userId}});
 }
 
 function searchParameters(request:Request) {
@@ -45,5 +50,9 @@ export async function searchSuppliers(context:InventoryContext,request:Request) 
   const {q,cursor}=searchParameters(request);
   const items=await getDb().supplier.findMany({where:{organisationId:context.organisationId,archivedAt:null,...(cursor?{id:{gt:cursor}}:{}),...(q?{name:{contains:q,mode:"insensitive"}}:{})},orderBy:{id:"asc"},take:31,select:{id:true,name:true,accountReference:true,email:true,phone:true}});
   return {items:items.slice(0,30),nextCursor:items.length>30?items[29].id:null};
+}
+/** Every supplier in use, for a list to choose from. Names can repeat, so the account number goes with them. */
+export async function supplierOptions(context:InventoryContext) {
+  return {items:await getDb().supplier.findMany({where:{organisationId:context.organisationId,archivedAt:null},orderBy:[{normalisedName:"asc"},{id:"asc"}],select:{id:true,name:true,accountReference:true}})};
 }
 export function sameUnitDimension(a:Parameters<typeof unitInfo>[0],b:Parameters<typeof unitInfo>[0]) { return unitInfo(a).base === unitInfo(b).base; }

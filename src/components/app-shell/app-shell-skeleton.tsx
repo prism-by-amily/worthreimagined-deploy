@@ -16,6 +16,8 @@ import RedistributionLoading from "@/app/(app)/redistribution/loading";
 import StockMovementsLoading from "@/app/(app)/stock-movements/loading";
 import StockReconciliationLoading from "@/app/(app)/stock-reconciliation/loading";
 import SurplusIntelligenceLoading from "@/app/(app)/surplus-intelligence/loading";
+import SupplierLoading from "@/app/(app)/suppliers/[id]/loading";
+import SuppliersLoading from "@/app/(app)/suppliers/loading";
 import TeamLoading from "@/app/(app)/team/loading";
 import { Brand } from "@/components/brand";
 import { PageSkeleton } from "@/components/skeleton/pages";
@@ -27,12 +29,12 @@ import { AccessContext } from "./access-context";
 const pages: Record<string, ComponentType> = {
   "/dashboard": DashboardLoading, "/inventory": InventoryLoading, "/stock-movements": StockMovementsLoading, "/stock-reconciliation": StockReconciliationLoading,
   "/analytics": AnalyticsLoading, "/analytics/sample": SampleKitchenLoading, "/expiry-management": ExpiryManagementLoading,
-  "/surplus-intelligence": SurplusIntelligenceLoading, "/surplus-intelligence/sample": SurplusIntelligenceLoading, "/redistribution": RedistributionLoading, "/team": TeamLoading, "/allergens": AllergensLoading,
+  "/surplus-intelligence": SurplusIntelligenceLoading, "/surplus-intelligence/sample": SurplusIntelligenceLoading, "/redistribution": RedistributionLoading, "/team": TeamLoading, "/allergens": AllergensLoading, "/suppliers": SuppliersLoading,
 };
 
 const recordPages: [RegExp, ComponentType][] = [
   [/^\/inventory\/batches\/[^/]+\/labels$/, LabelsLoading], [/^\/inventory\/products\/[^/]+\/opening-rule$/, OpeningRuleLoading],
-  [/^\/inventory\/products\/[^/]+\/allergens$/, ProductAllergensLoading],
+  [/^\/inventory\/products\/[^/]+\/allergens$/, ProductAllergensLoading], [/^\/suppliers\/[^/]+$/, SupplierLoading],
 ];
 
 /** The workspace frame at its real size, so the header and menu stay put when they fill in. */
