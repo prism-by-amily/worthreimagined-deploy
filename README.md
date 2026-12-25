@@ -6,6 +6,12 @@ Food lifecycle management, predictive waste prevention and community redistribut
 This application includes Neon Auth sign-in and organisation workspaces backed by
 Neon Postgres. Stock registration supports packaged containers and bulk quantities, delivery dispositions, historical snapshots and an append-only receipt ledger.
 
+## Releases
+
+| Version | Name | Live since |
+| --- | --- | --- |
+| 1.0.0 | Genesis v1.0 | 25 December 2026 |
+
 ## Expiry Management — printed dates
 
 Open **Expiry Management** in the authenticated sidebar for the selected restaurant's
