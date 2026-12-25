@@ -26,7 +26,7 @@ export function Sidebar({ access = "MANAGER", mobile = false, expanded = false, 
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
   return (
     <div className={cn("app-sidebar-content", mobile && "app-sidebar-mobile")}>
-      {mobile ? <div className="app-sidebar-brand"><Brand withIcon /></div> : (
+      {mobile ? <div className="app-sidebar-brand"><Brand /></div> : (
         <div className="app-sidebar-header">
           {/* CSS shows one of these: wide screens grow the rail, narrower ones open the drawer. */}
           <div className="app-sidebar-toggle"><Tooltip text={expanded ? "Collapse menu" : "Expand menu"}>{(descriptionId) =>
