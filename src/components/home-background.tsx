@@ -41,6 +41,8 @@ export function HomeBackground({ children }: { children: ReactNode }) {
 
     function resize() {
       if (!element || !drawing || !context || !ink || !glowInk) return;
+      // Phone browsers change the height as the address bar hides; that shouldn't end a swipe's comet.
+      if (element.clientWidth !== width) trail = [];
       width = element.clientWidth;
       height = element.clientHeight;
       ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -69,13 +71,12 @@ export function HomeBackground({ children }: { children: ReactNode }) {
       pattern?.setTransform(new DOMMatrix().scale(1 / ratio));
       glowPattern = glowInk.createPattern(tile, "repeat");
       glowPattern?.setTransform(new DOMMatrix().scale(1 / ratio));
-      trail = [];
     }
 
-    function move(event: PointerEvent) {
-      if (!element || event.pointerType === "touch") return;
+    function follow(at: { clientX: number; clientY: number }) {
+      if (!element) return;
       const bounds = element.getBoundingClientRect();
-      const x = event.clientX - bounds.left, y = event.clientY - bounds.top;
+      const x = at.clientX - bounds.left, y = at.clientY - bounds.top;
       const now = performance.now();
       const previous = previousPointer;
       if (previous && x === previous.x && y === previous.y) return;
@@ -89,6 +90,18 @@ export function HomeBackground({ children }: { children: ReactNode }) {
       trail.push({ x, y, at: now });
       trail = trail.slice(-120);
       previousPointer = { x, y, at: now };
+    }
+
+    function move(event: PointerEvent) {
+      if (event.pointerType !== "touch") follow(event);
+    }
+
+    // Fingers use touch events: the browser cancels pointer events once the page
+    // scrolls. A new touch starts its own comet, and a pinch draws nothing.
+    function touch(event: TouchEvent) {
+      if (event.type === "touchstart") leave();
+      if (event.touches.length === 1) follow(event.touches[0]);
+      else { leave(); trail = []; }
     }
 
     function paint(now: number) {
@@ -152,6 +165,11 @@ export function HomeBackground({ children }: { children: ReactNode }) {
     resize();
     element.addEventListener("pointermove", move);
     element.addEventListener("pointerleave", leave);
+    // Passive, so the comet can never hold up scrolling.
+    element.addEventListener("touchstart", touch, { passive: true });
+    element.addEventListener("touchmove", touch, { passive: true });
+    element.addEventListener("touchend", leave);
+    element.addEventListener("touchcancel", leave);
     preference.addEventListener("change", changePreference);
     frame = requestAnimationFrame(paint);
     return () => {
@@ -159,6 +177,10 @@ export function HomeBackground({ children }: { children: ReactNode }) {
       observer.disconnect();
       element.removeEventListener("pointermove", move);
       element.removeEventListener("pointerleave", leave);
+      element.removeEventListener("touchstart", touch);
+      element.removeEventListener("touchmove", touch);
+      element.removeEventListener("touchend", leave);
+      element.removeEventListener("touchcancel", leave);
       preference.removeEventListener("change", changePreference);
     };
   }, []);
