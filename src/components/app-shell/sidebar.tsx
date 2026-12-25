@@ -6,10 +6,12 @@ import { usePathname } from "next/navigation";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Brand } from "@/components/brand";
 import { Tooltip } from "@/components/ui/tooltip";
-import { navigationGroups } from "@/lib/app-navigation";
+import { navigationFor } from "@/lib/app-navigation";
+import type { Access } from "@/lib/accounts/permissions";
 import { cn } from "@/lib/utils";
 
-export function Sidebar({ mobile = false, expanded = false, drawerOpen = false, onNavigate, onToggle, onOpenDrawer }: {
+export function Sidebar({ access = "MANAGER", mobile = false, expanded = false, drawerOpen = false, onNavigate, onToggle, onOpenDrawer }: {
+  access?: Access;
   mobile?: boolean;
   expanded?: boolean;
   drawerOpen?: boolean;
@@ -18,11 +20,13 @@ export function Sidebar({ mobile = false, expanded = false, drawerOpen = false, 
   onOpenDrawer?: () => void;
 }) {
   const pathname = usePathname();
+  // A product's allergen page belongs to Allergens, although its address sits under Inventory.
+  const place = /^\/inventory\/products\/[^/]+\/allergens$/.test(pathname) ? "/allergens" : pathname;
   const id = useId();
   const ToggleIcon = expanded ? PanelLeftClose : PanelLeftOpen;
   return (
     <div className={cn("app-sidebar-content", mobile && "app-sidebar-mobile")}>
-      {mobile ? <div className="app-sidebar-brand"><Brand withIcon /></div> : (
+      {mobile ? <div className="app-sidebar-brand"><Brand /></div> : (
         <div className="app-sidebar-header">
           {/* CSS shows one of these: wide screens grow the rail, narrower ones open the drawer. */}
           <div className="app-sidebar-toggle"><Tooltip text={expanded ? "Collapse menu" : "Expand menu"}>{(descriptionId) =>
@@ -37,12 +41,12 @@ export function Sidebar({ mobile = false, expanded = false, drawerOpen = false, 
       )}
       <nav id={mobile ? "mobile-navigation" : "desktop-navigation"} aria-label="Main navigation" className="app-navigation">
         <ul>
-          {navigationGroups.map(({ heading, items }, index) => (
-            <li key={items[0].href} className="app-nav-group">
+          {navigationFor(access).map(({ heading, footer, items }, index) => (
+            <li key={items[0].href} className="app-nav-group" data-footer={footer || undefined}>
               {heading && <span id={`${id}-${index}`} className="app-nav-heading">{heading}</span>}
               <ul aria-labelledby={heading ? `${id}-${index}` : undefined}>
                 {items.map(({ label, href, icon: Icon, available }) => {
-                  const active = pathname === href || pathname.startsWith(`${href}/`);
+                  const active = place === href || place.startsWith(`${href}/`);
                   const content = <><Icon size={20} strokeWidth={1.7} aria-hidden="true" /><span className="app-nav-label">{label}</span>{!available && <span className="app-nav-soon">Soon</span>}</>;
                   const renderItem = (descriptionId?: string) => available ? (
                     <Link href={href} onClick={onNavigate} aria-current={active ? "page" : undefined} className="app-nav-item" aria-label={label} aria-describedby={descriptionId}>{content}</Link>

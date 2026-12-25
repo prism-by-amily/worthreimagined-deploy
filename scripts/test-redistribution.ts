@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
-import { locationContext } from "@/lib/inventory/context";
+import { parseAllergenInput } from "@/lib/allergens/allergens";
+import { getProductAllergens, saveProductAllergens } from "@/lib/allergens/service";
+import { locationContext, type InventoryContext } from "@/lib/inventory/context";
 import { Decimal } from "@/lib/inventory/quantities";
 import { getActionPlan, saveActionPlan } from "@/lib/expiry/action-plans";
 import { parseOfferInput, type OfferSearch } from "@/lib/redistribution/offers";
@@ -9,8 +11,13 @@ import { cancelOffer, createOffer, deleteOffer, listCandidates, listOffers, rest
 
 if (process.env.WORTH_EXPIRY_TEST_BRANCH !== "br-morning-hill-bjwktts6" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-green-thunder-bjldsnmq")) throw new Error("Only run this test on the isolated expiry-actions branch.");
 const db = getDb();
+/** Offers need a checked label, so this batch's is read first. */
+async function checkLabel(context: InventoryContext, productId: string, batchId: string) {
+  const { revision } = await getProductAllergens(context, productId);
+  await saveProductAllergens(context, productId, parseAllergenInput({ action: "VERIFY", expectedLocationId: context.locationId, expectedRevision: revision, requestKey: randomUUID(), contains: ["MILK"], mayContain: [], details: null, evidence: "Synthetic label", wholeLabelRead: true, batches: [{ id: batchId, match: "CURRENT" }] }));
+}
 try {
-  const batch = await db.inventoryBatch.findFirstOrThrow({ where: { trackingMode: "PACKAGED", printedDeadlineAt: { gt: new Date(Date.now() + 14_400_000) }, dateType: { in: ["USE_BY", "BEST_BEFORE"] }, containers: { some: { disposition: "ACCEPTED", state: "SEALED", remainingQuantity: { gt: 0 } } }, OR: [{ expiryAction: null }, { expiryAction: { offers: { none: { status: "AVAILABLE", deletedAt: null, collectionEnd: { gt: new Date() } } } } }] }, select: { id: true, internalCode: true, organisationId: true, restaurantLocationId: true, quantityPerContainer: true, containers: { where: { disposition: "ACCEPTED", state: "SEALED", remainingQuantity: { gt: 0 } }, select: { id: true, remainingQuantity: true, state: true, disposition: true } } } });
+  const batch = await db.inventoryBatch.findFirstOrThrow({ where: { trackingMode: "PACKAGED", printedDeadlineAt: { gt: new Date(Date.now() + 14_400_000) }, dateType: { in: ["USE_BY", "BEST_BEFORE"] }, containers: { some: { disposition: "ACCEPTED", state: "SEALED", remainingQuantity: { gt: 0 } } }, OR: [{ expiryAction: null }, { expiryAction: { offers: { none: { status: "AVAILABLE", deletedAt: null, collectionEnd: { gt: new Date() } } } } }] }, select: { id: true, productId: true, internalCode: true, organisationId: true, restaurantLocationId: true, quantityPerContainer: true, containers: { where: { disposition: "ACCEPTED", state: "SEALED", remainingQuantity: { gt: 0 } }, select: { id: true, remainingQuantity: true, state: true, disposition: true } } } });
   const owner = await db.membership.findFirstOrThrow({ where: { organisationId: batch.organisationId, role: { in: ["OWNER", "ADMIN"] } }, select: { userId: true } });
   const context = await locationContext(owner.userId, batch.restaurantLocationId);
   const before = batch.containers.map((item) => ({ ...item, remainingQuantity: item.remainingQuantity.toFixed() })).sort((a, b) => a.id.localeCompare(b.id));
@@ -19,6 +26,7 @@ try {
   assert(total.gte(capacity.mul(2)), "Need at least two unopened containers.");
   const previous = (await getActionPlan(context, batch.id)).plan;
   const planInput = { expectedLocationId: context.locationId, expectedRevision: previous?.revision ?? 0, requestKey: randomUUID(), kind: "REDISTRIBUTE" as const, status: "PLANNED" as const, quantity: total.toFixed(), dueAt: new Date(Date.now() + 10_800_000).toISOString(), notes: "Isolated redistribution test. No recipient contacted." };
+  await checkLabel(context, batch.productId, batch.id);
   const { plan } = await saveActionPlan(context, batch.id, planInput);
   const search: OfferSearch = { q: batch.internalCode, status: "all", mode: "all", page: 1 };
   const candidate = (await listCandidates(context, "", 1, plan.id)).items[0];
@@ -86,13 +94,13 @@ try {
   await assert.rejects(restoreOffer(otherContext, created.id), /not found/);
   const memberId = `offer-test-${randomUUID()}`;
   await db.membership.create({ data: { userId: memberId, organisationId: context.organisationId, role: "MEMBER" } });
-  await db.locationMembership.create({ data: { userId: memberId, organisationId: context.organisationId, restaurantLocationId: context.locationId, canRegisterStock: false } });
+  await db.locationMembership.create({ data: { userId: memberId, organisationId: context.organisationId, restaurantLocationId: context.locationId, role: "STAFF" } });
   const member = await locationContext(memberId, context.locationId);
   assert((await listOffers(member, search)).items.length > 0);
-  await assert.rejects(createOffer(member, { ...input, requestKey: randomUUID() }), /Only an owner or admin/);
-  await assert.rejects(cancelOffer(member, expired.id), /Only an owner or admin/);
-  await assert.rejects(deleteOffer(member, expired.id), /Only an owner or admin/);
-  await assert.rejects(restoreOffer(member, expired.id), /Only an owner or admin/);
+  await assert.rejects(createOffer(member, { ...input, requestKey: randomUUID() }), /Only a manager/);
+  await assert.rejects(cancelOffer(member, expired.id), /Only a manager/);
+  await assert.rejects(deleteOffer(member, expired.id), /Only a manager/);
+  await assert.rejects(restoreOffer(member, expired.id), /Only a manager/);
   const after = await db.inventoryContainer.findMany({ where: { batchId: batch.id }, select: { id: true, remainingQuantity: true, state: true, disposition: true } });
   assert.deepEqual(after.map((item) => ({ ...item, remainingQuantity: item.remainingQuantity.toFixed() })).sort((a, b) => a.id.localeCompare(b.id)), before);
   console.log("PASS: deletion persistence, Deleted filtering, allocation release, retry tombstones, safe restore, concurrent restoration/allocation protection, expired/cancelled recovery, location/role isolation, saved offers and unchanged physical stock.");

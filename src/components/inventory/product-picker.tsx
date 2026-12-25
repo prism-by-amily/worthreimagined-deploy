@@ -21,7 +21,7 @@ const blankProduct = (): ProductDraft => ({
 type Props = {
   value: ReferenceOrDraft<ProductDraft> | null;
   onChange: (value: ReferenceOrDraft<ProductDraft> | null) => void;
-  onDefaults?: (product: ProductDraft) => void;
+  onDefaults?: (product: ProductDraft & Pick<ProductOption, "allergenCheck">) => void;
   canManage: boolean;
   disabled?: boolean;
   selectionError?: string;
@@ -56,7 +56,7 @@ export function ProductPicker({ value, onChange, onDefaults, canManage, disabled
     if (!draft) return;
     const changed = { ...draft, [key]: next };
     if ((key === "manufacturerOpeningInstructions" || key === "openingLifeHours") && draft.openingRuleVerification === "VERIFIED") changed.openingRuleVerification = "UNVERIFIED";
-    if (key === "allergens" && draft.allergenVerification === "VERIFIED") changed.allergenVerification = "UNVERIFIED";
+    if (key === "allergens") changed.allergenVerification = next === null ? "UNKNOWN" : "UNVERIFIED";
     onChange({ draft: changed });
     onDefaults?.(changed);
   }
@@ -64,8 +64,6 @@ export function ProductPicker({ value, onChange, onDefaults, canManage, disabled
   function input(key: keyof ProductDraft, label: string, props: ComponentProps<"input"> = {}) {
     return <label className={styles.field}>{label}<input {...props} value={String(draft?.[key] ?? "")} onChange={(event) => update(key, (key === "name" ? event.target.value : event.target.value || null) as never)} /></label>;
   }
-
-  const verifiedOptions = <><option value="UNKNOWN">Unknown</option><option value="UNVERIFIED">Recorded, awaiting verification</option>{canManage && <option value="VERIFIED">Verified against manufacturer information</option>}</>;
 
   return <div className={styles.subsection} data-stock-product data-invalid={Boolean(selectionError)}>
     <div className={styles.inline}>
@@ -84,7 +82,7 @@ export function ProductPicker({ value, onChange, onDefaults, canManage, disabled
       {value && "id" in value && <div className={styles.hint} role="status">
         <strong>{selected?.id === value.id ? selected.name : "Existing product selected"}</strong>
         {selected?.id === value.id && <p>{[selected.brand, selected.packagingType, selected.quantityPerContainer ? `${selected.quantityPerContainer} ${selected.unit.toLowerCase()} per container` : selected.unit.toLowerCase()].filter(Boolean).join(" · ")}</p>}
-        {selected?.id === value.id && <p>After opening: {openingDurationLabel(selected.openingLifeHours)} · {selected.afterOpeningStorageType?.toLowerCase() ?? "storage unknown"}. Opening rule: {selected.openingRuleVerification.toLowerCase()}. Allergen information: {selected.allergenVerification.toLowerCase()}.</p>}
+        {selected?.id === value.id && <p>After opening: {openingDurationLabel(selected.openingLifeHours)} · {selected.afterOpeningStorageType?.toLowerCase() ?? "storage unknown"}. Opening rule: {selected.openingRuleVerification.toLowerCase()}.</p>}
       </div>}
       {results.length > 0 && <ul className={styles.results} aria-label="Product search results">{results.map((product) => <li key={product.id}><button type="button" disabled={disabled} onClick={() => { setSelected(product); onChange({ id: product.id }); onDefaults?.(product); setResults([]); setSearched(false); }}><strong>{product.name}</strong><span>{[product.brand, product.barcode].filter(Boolean).join(" · ") || product.trackingMode.toLowerCase()}</span></button></li>)}</ul>}
       {searched && !results.length && <p className={styles.hint}>No products found. Try another search or register a new product.</p>}
@@ -104,14 +102,12 @@ export function ProductPicker({ value, onChange, onDefaults, canManage, disabled
       {draft.temperatureCheckRequired || draft.storageType !== "AMBIENT" ? <>
         <label className={styles.field}>Minimum delivery temperature °C<input type="number" step="0.01" min="-273.15" max="1000" required={temperatureLimitsRequired} disabled={!canManage} value={draft.minimumDeliveryTemperature ?? ""} onChange={(event) => update("minimumDeliveryTemperature", event.target.value || null)} /></label>
         <label className={styles.field}>Maximum delivery temperature °C<input type="number" step="0.01" min="-273.15" max="1000" required={temperatureLimitsRequired} disabled={!canManage} value={draft.maximumDeliveryTemperature ?? ""} onChange={(event) => update("maximumDeliveryTemperature", event.target.value || null)} /></label>
-        <p className={`${styles.hint} ${styles.wide}`}>Use verified manufacturer or site requirements. No delivery limits are assumed.{!canManage && " An owner or admin must configure verified limits before chilled or frozen stock can be accepted."}</p>
+        <p className={`${styles.hint} ${styles.wide}`}>Use verified manufacturer or site requirements. No delivery limits are assumed.{!canManage && " A manager must configure verified limits before chilled or frozen stock can be accepted."}</p>
       </> : null}
       <OpeningRuleFields value={draft} onChange={(rule) => { const changed = { ...draft, ...rule }; onChange({ draft: changed }); onDefaults?.(changed); }} canManage={canManage} disabled={disabled} />
-      <label className={`${styles.field} ${styles.wide}`}>Verification evidence<textarea required={temperatureLimitsRequired || draft.allergenVerification === "VERIFIED"} value={draft.safetyEvidence ?? ""} maxLength={1000} placeholder="Manufacturer label, specification or other verified source" onChange={(event) => update("safetyEvidence", event.target.value || null)} /></label>
-      <label className={`${styles.field} ${styles.wide}`}>Allergens and may-contain information<textarea required={draft.allergenVerification === "VERIFIED" && draft.allergens === null} value={allergenText} maxLength={2000} placeholder="Record each label statement, separated by commas; blank means unknown" onChange={(event) => { setAllergenText(event.target.value); update("allergens", event.target.value.trim() ? event.target.value.split(",").map((item) => item.trim()).filter(Boolean) : null); }} /></label>
-      <label className={styles.field}>Allergen verification<select value={draft.allergenVerification} onChange={(event) => update("allergenVerification", event.target.value as ProductDraft["allergenVerification"])}>{verifiedOptions}</select></label>
-      {canManage && <label className={styles.inline}><input type="checkbox" checked={Array.isArray(draft.allergens) && draft.allergens.length === 0 && draft.allergenVerification === "VERIFIED"} onChange={(event) => { setAllergenText(""); onChange({ draft: { ...draft, allergens: event.target.checked ? [] : null, allergenVerification: event.target.checked ? "VERIFIED" : "UNKNOWN" } }); }} />Verified no declared allergens</label>}
-      <p className={`${styles.hint} ${styles.wide}`}>Missing opening rules stay unknown. Blank allergen information never means allergen-free. Catalogue changes do not alter historical batch records.</p>
+      <label className={`${styles.field} ${styles.wide}`}>Verification evidence<textarea required={temperatureLimitsRequired} value={draft.safetyEvidence ?? ""} maxLength={1000} placeholder="Manufacturer label, specification or other verified source" onChange={(event) => update("safetyEvidence", event.target.value || null)} /></label>
+      <label className={`${styles.field} ${styles.wide}`}>Allergens and may-contain information<textarea value={allergenText} maxLength={2000} placeholder="Record each label statement, separated by commas; blank means unknown" onChange={(event) => { setAllergenText(event.target.value); update("allergens", event.target.value.trim() ? event.target.value.split(",").map((item) => item.trim()).filter(Boolean) : null); }} /></label>
+      <p className={`${styles.hint} ${styles.wide}`}>Missing opening rules stay unknown. Blank allergens never mean allergen-free: a manager checks the label on the Allergens page, and the food can’t be offered until then.</p>
     </fieldset>}
   </div>;
 }

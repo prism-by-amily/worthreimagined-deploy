@@ -85,7 +85,8 @@ stock, whole-container increments and plan/printed deadlines. Active offers shar
 the plan's allocation using decimal arithmetic in serializable transactions.
 Retry keys prevent duplicate offers. Cancelled or expired offers release their
 allocation. Offers needing a cancelled/changed plan or more stock are shown as
-Needs review. The page refreshes at visible deadlines, local midnight and on
+Needs review, and so are offers whose allergens are no longer confirmed
+(see "Allergen checks"). The page refreshes at visible deadlines, local midnight and on
 returning to a stale tab. Search, status/type filters and pagination run in the
 database. Creation/cancellation does not alter stock quantities or close the
 action plan; recipient claiming, payment and physical handover are separate flows.
@@ -203,6 +204,66 @@ Postgres records, input/origin validation and cross-user isolation, then removes
 its fixtures. It does not verify email delivery. `WORTH_TEST_URL` can select a
 different localhost port. Never point it at an unrelated database or project.
 
+## Branches and environments
+
+```text
+feature/*  ── PR ──▶  develop  ── auto deploy ──▶  staging
+                         │
+                         └── PR "Release" ──▶  main  ── auto deploy ──▶  production
+hotfix/*   ── PR ──▶  main, then merge main back into develop
+```
+
+| | Staging | Production |
+| --- | --- | --- |
+| Git branch | `develop` | `main` |
+| Address | `https://worthreimagined-fhft-git-develop-harisankar12s-projects.vercel.app` (behind Vercel login) | `https://www.worthreimagined.com` |
+| Neon branch | `staging` (`br-sweet-lake-bjsu2150`, host `ep-fragrant-tooth-bj7q3gvr`) | `production` (`br-billowing-dream-bjsdrjgh`) |
+| Sign-in | its own Neon Auth, with its own users | production Neon Auth |
+| Migrations | `.github/workflows/migrate-staging.yml`, on every push to `develop` that changes `prisma/migrations` | manual, approved release step |
+
+**Staging starts empty.** The `staging` branch was created schema-only from
+production: same tables, triggers and checks, with no rows and no users. Sign up
+there with a test address you can open, and create test restaurants. No
+production customer data or logins are ever copied to it. Its Neon Auth
+settings match production: email verification is required, and sessions are
+revoked on password reset. Google sign-in isn't configured there.
+
+**Day to day.** Branch from `develop` and open pull requests into `develop`.
+CI runs on each pull request. Merging deploys to staging, and new migrations are
+applied to the staging database by the workflow above. Vercel builds as soon as
+the push lands, so the app may run for a minute before its migration finishes.
+
+**Releasing.** Open a pull request from `develop` into `main`, titled
+"Release …". Then:
+
+1. Take a Neon snapshot of production.
+2. Apply any new migrations to production (`npm run db:deploy` against the
+   production URL, with approval).
+3. Merge, and check the live site.
+
+Write migrations that the code already live in production can survive, for
+example by adding a column before using it and dropping old columns in a later
+release.
+
+**Rules enforced on GitHub.**
+- `main` and `develop` only change through pull requests that pass CI (`check`).
+- They can't be force-pushed or deleted. Repository admins can bypass these
+  rules in an emergency.
+- CI's `release-source` job fails any pull request into `main` that doesn't
+  come from `develop` or `hotfix/*`.
+- Dependabot opens its pull requests against `develop`.
+
+**Hotfixes.** Branch `hotfix/…` from `main`, open the pull request into `main`,
+release it as above, then merge `main` back into `develop`.
+
+**Secrets.**
+- Vercel holds the staging variables as Preview variables scoped to branch
+  `develop`: `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` and
+  `WORTH_APP_URL`. Other preview branches have no database and don't run.
+- GitHub holds `STAGING_DATABASE_URL_UNPOOLED` for the migration workflow, which
+  refuses any URL that isn't the staging host.
+- The staging database password differs from production.
+
 ## PWA
 
 The manifest supplies standalone installation metadata and PNG icons. The service worker registers only in production.
@@ -240,12 +301,14 @@ Colours reuse the existing emerald primary and semantic CSS variables. No new
 dependencies are required.
 
 Interface text uses the bundled Manrope variable font through `next/font/local`,
-including dashboard headings. The existing serif wordmark is preserved. Font
+including dashboard headings. The logo is
+`public/icons/logo.svg`, with its Inter letters drawn as shapes so no extra font is
+needed. `node scripts/generate-icons.ts` redraws the matching app icons. Font
 files and the SIL Open Font License are in `src/app/fonts`; font loading does not
 require Google requests at runtime or during builds.
 
 Restaurant selection and Add Stock use authenticated inventory services. Scan QR,
-global search and notifications retain explicit unavailable states. A missing
+and global search retain explicit unavailable states. A missing
 inventory migration produces an activation notice rather than fabricated data.
 
 ## Stock registration and inventory
@@ -480,8 +543,8 @@ References: [Next.js PWA guidance](https://nextjs.org/docs/app/guides/progressiv
 **Add stock** opens with **Upload CSV** selected. Staff can switch to **Enter manually**;
 unsaved drafts are preserved in both methods until the restaurant changes. Upload a
 UTF-8 `.csv` file for one supplier delivery (up to 20 stock rows, 100 KB), check the
-automatically matched columns, supply any shared delivery details, and preview the
-stock. Confirm the actual delivery checks, then choose **Import stock**. All rows
+automatically matched columns, choose the supplier, supply any shared delivery
+details, and preview the stock. Confirm the actual delivery checks, then choose **Import stock**. All rows
 must be valid before anything is saved. The existing registration transaction creates
 the receipt, catalogue records as needed, batches, containers and movements together.
 The importer adds no tables. Migration `20261207120000_optional_stock_storage` enables optional storage assignment.
@@ -497,8 +560,15 @@ unit (`G`, `KG`, `ML`, `L`, `EACH`) and storage type (`AMBIENT`, `CHILLED`, `FRO
 Packaged products also need quantity per container. Existing products are matched
 by exact barcode, or an unambiguous exact name/brand if no barcode is supplied; the
 catalogue supplies missing product defaults. Ambiguous matches require correction.
-Supplier names match existing suppliers in the current organisation; new names are
-created only when the import commits.
+
+**The supplier is chosen from a list**, by name and account number. A file never
+picks one silently and never creates one:
+- If the file's supplier matches exactly one in the list, it is selected for you
+  and the form says so. Upload another file and the choice starts again.
+- If the file names someone else, or another account number, the preview warns you
+  and you can still go ahead. A file that names two suppliers is refused.
+- Managers can add a missing supplier without leaving the form. Staff are told to
+  ask a manager.
 
 Each row describes one batch and includes its received quantity and manufacturer
 batch number (or missing-batch explanation). `quantity` means container count for
@@ -524,7 +594,8 @@ be accepted; otherwise quarantine it or complete catalogue setup using manual en
 The server reparses the CSV and rechecks permissions, catalogue matches and the
 review token at import. Parsed-file fingerprints reuse the existing stock-registration
 idempotency records: repeating the same file in the same restaurant, including after
-a timeout or concurrent upload, returns the original receipt. This does not identify
+a timeout or concurrent upload, returns the original receipt, even if another supplier
+is chosen the second time. Managers are told which supplier it was added under. This does not identify
 a changed/re-exported file as the same delivery; check invoice references before
 importing a revised supplier export. CSV files and preview data are not persisted.
 
@@ -611,6 +682,16 @@ database-free test suites and `npm audit --omit=dev --audit-level=high`.
 Dependabot (`.github/dependabot.yml`) opens weekly npm and monthly Actions
 update PRs.
 
+**SQL injection.** Sign-in, sign-up and password resets never run our SQL:
+`/api/auth/[...path]` passes them to Neon Auth, which checks credentials on its
+own servers. Our queries go through Prisma, and hand-written SQL must use the
+tagged forms (`` $queryRaw`…` `` or `` Prisma.sql`…` ``), which send every
+`${value}` as a bound parameter. The `sqlSafety` block in `eslint.config.mjs`
+makes `$queryRawUnsafe`, `$executeRawUnsafe`, `Prisma.raw` and `$queryRaw(...)`
+with a plain string lint errors, so CI refuses them.
+`tests/auth/sql-safety.test.mjs` (part of `npm run test:auth`) checks that the
+rule still catches each of these.
+
 ## Organisation and individual/charity accounts
 
 There are now two kinds of account. **Organisations** (restaurants and food
@@ -650,7 +731,8 @@ audience is renamed *Charities only*. Each card shows:
 - the collection window in the restaurant's time zone
 - the address, with a Maps link, and the phone number
 - the use-by or best-before date, kept separate
-- allergens only when the restaurant has verified them; otherwise an explicit warning
+- the allergens on that batch's label; food without a confirmed label is never listed
+  (see "Allergen checks")
 - storage and notes
 
 Internal codes, batch IDs and the organisation are never sent. Search covers
@@ -676,3 +758,272 @@ tested on the synthetic branch with `node scripts/account-types-dev.mjs migrate`
 `… test` (the integration checks) and `… dev` (preview on localhost:3230). Unit
 tests are in `tests/accounts/accounts.test.ts`, which is part of
 `npm run test:inventory`.
+
+## Restaurant roles: managers and staff
+
+Each person in an organisation now has a role **at each restaurant**. This
+replaces the old `canRegisterStock` switch.
+
+| Who | Where | Can do |
+| --- | --- | --- |
+| Owner or admin (organisation role) | every restaurant | everything, including adding managers and creating restaurants |
+| Manager | the restaurants they're assigned to | everything there: dashboard, stock levels, costs, expiry, offers, the collection address, approving counts, product rules, adding and removing staff |
+| Staff | the restaurants they're assigned to | count stock, register deliveries (including CSV import and labels) and record waste |
+
+**One permission source.** `src/lib/accounts/permissions.ts` maps the
+organisation role and the restaurant role to `MANAGER` or `STAFF`, and lists
+the areas each can use. Access is denied unless allowed: API routes call
+`activeContext(area)` and pages call `guardPage(area)`. Staff get 404 for
+manager-only APIs and are redirected from manager-only pages to
+`/stock-reconciliation`, their home. `canManage` now means "manager at this
+restaurant", so every existing manager check (approving counts, compensations,
+expiry plans, offers, the collection address) also covers restaurant managers.
+
+**What staff see.** The menu shows only *Count stock*, *Deliveries* and
+*Waste*.
+- *Deliveries* (`/inventory`) is the delivery form and CSV import, with no
+  batch list or quantities.
+- *Waste* (`/stock-movements`) is the waste form plus the entries they
+  recorded today.
+- Scanning a container label shows the product and dates, but not the
+  remaining amount.
+
+The server leaves balances, costs and other people's entries out of every
+response to staff. Hiding them in the browser isn't enough.
+
+**Blind counts.** Staff never see the recorded amount. The server sends
+`expectedQuantity: null` and `recordedWastage: null`, and the count screen
+drops the *Recorded* reading and *Same as recorded*. A staff member can submit
+a count that is higher than recorded without giving a reason. The rule moves to
+approval instead:
+- The manager sees the difference and chooses *The recorded amount was wrong*
+  or *Found more of this batch* for each higher row.
+- Approval can carry those reasons but can't change a counted amount. To fix a
+  count, cancel the check and start a new one.
+
+**Team page (`/team`).** Managers see everyone with access to the current
+restaurant.
+- **Who can change what.** Managers add, change and remove staff there. Owners
+  and admins can also add managers. Nobody changes their own role, and owners
+  and admins aren't changed from this page.
+- **Adding someone.** Enter their name, email, role and a temporary password
+  (10–128 characters). The server checks `neon_auth."user"`, read-only:
+  - **New email:** it creates the login with Neon Auth's sign-up endpoint and
+    immediately signs that new session out. We never store the password.
+  - **Existing login:** that person keeps their own password. Recipient
+    accounts are refused.
+- **What gets saved.** One serializable transaction creates:
+  - the organisation account profile
+  - a `MEMBER` organisation membership
+  - the restaurant role
+  - an entry in `team_events`
+
+  Adding the same person with the same role again changes nothing.
+- **Removing someone** deletes their restaurant role, and their organisation
+  membership once they have no restaurants left. Access ends on their next
+  request.
+
+The API is `GET`/`POST /api/team` and `PATCH`/`DELETE /api/team/[id]`.
+
+**First sign-in.** A new staff member verifies their email with the code Neon
+sends, so everyone still needs an inbox they can open once. After that, the app
+sends them to `/change-password`. Until they change their password, every stock
+API returns 403 with `{ password: "CHANGE_REQUIRED" }`. The change goes through
+Neon Auth, which also signs out their other sessions.
+
+**History.** `team_events` records every add, role change and removal. A
+trigger makes it append-only, except when the organisation itself is deleted.
+
+**Known limits.**
+- Staff can tell which rows were recorded as empty, so they don't have to
+  count nothing.
+- A waste entry bigger than the batch is refused, which shows staff that the
+  balance is smaller.
+- Approved past checks show the counted amounts.
+- Adding an email that already has a login attaches that account without its
+  owner accepting first. A one-time invite link would fix this later.
+
+**Migration.** `20261222120000_location_roles` is additive:
+- the `LocationRole` and `TeamAction` enums
+- `location_memberships.role` (default `STAFF`), `created_by` and `created_at`
+- `account_profiles.password_change_required`, with a check that only
+  organisation accounts can have it
+- the `team_events` table and its trigger
+
+It **keeps** `can_register_stock`, because the deployment that is live while
+the migration runs, and the rollback target, still read it. Drop it in a
+later release. Apply the migration before deploying this code.
+
+**Tests.**
+- **Unit:** `tests/accounts/permissions.test.ts` and
+  `tests/accounts/team-input.test.ts`, both in `npm run test:inventory`.
+- **Integration:** `npm run test:team:integration` runs
+  `scripts/test-team-roles.ts` on the synthetic branch (expires 2027-01-06
+  18:00 UTC). It creates real `example.com` logins on that branch's Neon Auth.
+
+## Notifications (the bell)
+
+The bell lists the jobs waiting at the selected restaurant, one line per type
+of job, and each line opens the page where it is done. Nothing is stored: a
+line goes when its job is done, not when it is read, so unsafe food can't be
+dismissed.
+
+| Managers, in order | Staff |
+| --- | --- |
+| Past use-by date | Ingredients to count |
+| Use-by date today or tomorrow | |
+| Allergens to check on food planned for redistribution | |
+| Stock checks waiting for approval | |
+| Overdue expiry plans | |
+| Ingredients to count | |
+| Past best-before, then missing dates | |
+
+- Counts match the lists they open: dates use the printed date, like the
+  Expiry Management filters.
+- Overdue plans leave out empty batches and food past its use-by date, which
+  has to come out of use instead.
+- If a list can't be loaded, the bell says so and never claims all is clear.
+- It refreshes on page changes (at most every 30 seconds), when the tab is
+  looked at again, after any saved change, when opened, and at midnight in the
+  restaurant's time zone. It doesn't poll, so another person's change shows at
+  the next of these.
+- `GET /api/notifications` works everything out in `src/lib/notifications`.
+  There is no migration, email or push.
+- Tests: `tests/dashboard/notifications.test.ts` in `npm run test:inventory`,
+  and who sees what in `npm run test:team:integration`.
+
+## Allergen checks
+
+A manager records what a product's label says and which batches in stock carry
+that label. Food can't be offered until both are done.
+
+**Pages.** `/allergens` lists every product, with labels to check first.
+`/inventory/products/[id]/allergens` holds one product's check, its batches, a
+hold button and past checks. Both are for managers; staff see warnings only.
+
+**What a check records**
+- The 14 allergens UK law names, each marked "contains" or "may contain", never
+  both.
+- The cereal or nut by name, when the label has gluten or tree nuts.
+- What the manager looked at, and that they read the whole label. A label with
+  none of the 14 has to be confirmed too, so blank never means "none".
+
+**When a batch counts as checked**
+
+| Product's latest check | Batch | Result |
+| --- | --- | --- |
+| None | any | Not checked: can't be offered |
+| Verified | matched to it, or to an earlier label | Confirmed, with that label's allergens |
+| Verified | not matched | Its label needs checking: can't be offered |
+| On hold | any | On hold: can't be offered |
+
+- Saving different allergens, or a hold, un-confirms every batch at every
+  restaurant. Saving the same allergens again leaves matched batches alone.
+- Older stock can be matched to an earlier label, so it keeps its own allergens
+  after a recipe changes.
+- The delivery form shows the recorded allergens and asks whether this batch's
+  label says the same. Leaving it blank is fine: the batch waits for a manager.
+  CSV imports never confirm a label.
+
+**What it changes elsewhere**
+- **Redistribution:** creating or restoring an offer needs a confirmed batch.
+  Live offers that lose it move to Needs review and are hidden from recipients.
+- **Kitchen:** Inventory, Expiry Management, Surplus Intelligence and the scanned
+  container page show a warning. The food isn't blocked from use; quarantine it
+  if it shouldn't be used.
+- **Bell:** managers are told when a missing check holds up food planned for
+  redistribution.
+
+**Data.** `20261223120000_allergen_checks` adds `product_allergen_checks` and
+`batch_allergen_checks`. Both are append-only, and triggers refuse a match to an
+out-of-date check. The migration also sets products marked `VERIFIED` to
+`UNVERIFIED`, because that flag covered free text and no batches; the text stays
+as a note on the first check. After it runs, **every existing offer is hidden
+until its label is checked**. Apply the migration before deploying this code.
+
+**Tests**
+- **Unit:** `tests/inventory/allergens.test.ts`, in `npm run test:inventory`.
+- **Integration:** `npm run test:allergens:integration` runs
+  `scripts/test-allergens.ts` on the synthetic branch (expires 2027-01-06
+  18:00 UTC).
+
+## Suppliers
+
+Managers see who supplies the restaurant, correct contact details, and put every
+product a supplier has changed on allergen hold in one go. Staff keep the
+supplier search in the delivery form and can't open these pages.
+
+**Pages.** `/suppliers` lists expected deliveries, then suppliers with their last delivery and recent
+problems, with search and an Active / Archived filter. `/suppliers/[id]` has the
+contact details, the last 90 days, deliveries, products delivered here and past
+change reports.
+
+**What belongs where.** Contact details are shared by the whole organisation.
+Deliveries, value and problems are for the selected restaurant only.
+
+**What the figures mean**
+- **Recorded value of deliveries** isn't what was paid: it includes rejected
+  food, and the app doesn't record credits. Each currency has its own total, and
+  items with no price are counted rather than treated as zero.
+- **Problems** are counted per delivered item: rejected, quarantined on arrival,
+  no manufacturer batch number, or a missing or unreadable date. An item marked
+  as not needing a date isn't a problem. There is no score or ranking.
+
+**Expected deliveries.** A manager adds the supplier, date and time by hand, for
+the selected restaurant.
+- The delivery form and CSV import ask which expected delivery is being received.
+  If that supplier has exactly one due on the day it was received, it is
+  selected, and the choice can be changed.
+- Saving the delivery marks it as arrived in the same transaction. The supplier's
+  page then shows when it was expected next to when it arrived.
+- "Late, or not added yet" only means nobody has registered it: the food may
+  already be here.
+- A manager can also mark one as arrived, or remove it. Neither changes stock.
+- Staff see what is due in the delivery form, but can't plan or change it.
+
+**Duplicates and archiving**
+- Names are compared ignoring case, spacing, punctuation and endings such as Ltd
+  or PLC. A similar name is pointed out, never blocked, because two real
+  suppliers can share one. Suppliers can't be merged.
+- Archiving hides a supplier from the delivery form and keeps its history.
+- A delivery that names an archived supplier is refused, so a second copy isn't
+  created. A manager can restore the original. Archived suppliers aren't in the
+  CSV import's list.
+
+**Reporting a change.** The manager writes what the supplier said and ticks the
+affected products, up to 50. Each one goes on hold through the same history as
+[Allergen checks](#allergen-checks), and either all are held or none.
+- A hold covers the product at **every** restaurant and from **every** supplier:
+  all its batches need their labels checking again, and live offers are hidden.
+- A hold doesn't stop the kitchen using the food. Quarantine does that.
+- A report never changes recorded allergens and never confirms a batch. Someone
+  still has to read the new label.
+
+**API**
+
+| Request | Does |
+| --- | --- |
+| `GET /api/suppliers?similar=NAME` | Suppliers with a similar name |
+| `GET /api/suppliers?list=all` | Every supplier in use, for a dropdown |
+| `POST /api/suppliers` | Adds one; 409 names a similar supplier unless `confirmSimilar` is true |
+| `PATCH /api/suppliers/[id]` | Edits, archives or restores; `expectedRevision` rejects stale edits |
+| `POST /api/suppliers/[id]/changes` | Reports a change, with a request key so a retry adds nothing |
+| `GET /api/expected-deliveries` | What is still due at this restaurant (staff too) |
+| `POST /api/expected-deliveries` | Plans one, with a request key |
+| `PATCH /api/expected-deliveries/[id]` | `EDIT`, `ARRIVED` or `CANCEL`, with `expectedRevision` |
+
+**Data.** `20261224090000_suppliers_page` adds `suppliers.revision`,
+`supplier_change_reports` and `supplier_change_report_products`. Triggers make
+both report tables append-only. `20261224120000_expected_deliveries` adds
+`expected_deliveries`; its checks allow a receipt only on an arrived row, and one
+receipt closes at most one. **Apply both migrations before deploying this code**:
+every supplier read selects `revision`, so deliveries fail without it, and the
+suppliers page reads both new tables.
+
+**Tests**
+- **Unit:** `tests/inventory/suppliers.test.ts` and
+  `tests/inventory/expected-deliveries.test.ts`, in `npm run test:inventory`.
+- **Integration:** `npm run test:suppliers:integration` runs
+  `scripts/test-suppliers.ts` on the synthetic branch (expires 2027-01-06
+  18:00 UTC). Run the suites that share this branch one at a time: together they
+  can fail with write conflicts.

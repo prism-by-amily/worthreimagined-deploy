@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ExpiryFrame } from "@/components/expiry/expiry-frame";
 import { ExpiryWorkspace } from "@/components/expiry/expiry-workspace";
 import { activeContext } from "@/lib/inventory/context";
+import { guardPage } from "@/lib/inventory/page-guard";
 import { InventoryError, missingInventorySchema } from "@/lib/inventory/errors";
 import { listExpiries } from "@/lib/expiry/list";
 import { expirySearch, suggestedGiveaway, type ExpirySearch } from "@/lib/expiry/presentation";
@@ -12,7 +13,7 @@ export const metadata: Metadata = { title: "Expiry Management" };
 
 async function loadExpiries(search: ExpirySearch) {
   try {
-    const context = await activeContext();
+    const context = await activeContext("expiry");
     return { state: "ready" as const, listing: await listExpiries(context, search) };
   } catch (error) {
     if (error instanceof InventoryError && error.status === 401) redirect("/auth/sign-in");
@@ -25,6 +26,7 @@ async function loadExpiries(search: ExpirySearch) {
 
 export default async function ExpiryManagementPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await connection();
+  await guardPage("expiry");
   const params = await searchParams;
   const result = await loadExpiries(expirySearch(params));
   if (result.state === "ready") return <ExpiryWorkspace listing={result.listing} give={suggestedGiveaway(params)} />;

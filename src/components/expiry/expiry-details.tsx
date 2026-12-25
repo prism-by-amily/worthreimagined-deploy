@@ -14,6 +14,8 @@ import { printedDateStatus, type ExpiryItem, type ExpiryListing, type PrintedDat
 import { localReceivedAt } from "@/lib/inventory/deadlines";
 import { inventoryHref, stockDate, stockQuantity } from "@/lib/inventory/listing";
 import { Decimal } from "@/lib/inventory/quantities";
+import { AllergenLine, AllergenWarning } from "@/components/allergens/allergen-line";
+import { productAllergensHref } from "@/lib/allergens/allergens";
 import styles from "./expiry.module.css";
 
 type History = { revision: number; kind: ActionKind; status: ActionStatus; notes: string; quantity: string; recordedAt: string }[];
@@ -36,7 +38,9 @@ export function ExpiryDetails({ item, status, listing, give }: { item: ExpiryIte
       {item.held !== "0" && <div><dt>Held</dt><dd>{stockQuantity(item.held, item.unit)}<small>Can’t be used</small></dd></div>}
       <div><dt>Storage</dt><dd>{item.storage.join(" · ")}</dd></div>
       <div><dt>Batch</dt><dd>{item.manufacturerBatchNumber ?? item.code}</dd></div>
+      {item.allergens.label && <div className={styles.full}><dt>Allergens</dt><dd><AllergenLine label={item.allergens.label} /></dd></div>}
     </dl>
+    <AllergenWarning allergens={item.allergens} advice="Read the pack label before using it. It can’t be offered to anyone until this is checked." href={listing.canManage ? productAllergensHref(item.productId) : null} />
     {item.hasOpenedContainers && <p className={styles.warn}>Some containers are open. Check their opening labels too.</p>}
     <Link className={styles.quiet} href={inventoryHref({ q: item.code, filter: "all", page: 1 })}>See it in Inventory</Link>
     <section className={styles.planning} aria-labelledby="expiry-plan-heading">
@@ -96,7 +100,7 @@ function Plan({ item, listing, give }: { item: ExpiryItem; listing: ExpiryListin
     {!latest ? error ? <button type="button" className={outlook.link} onClick={() => { setError(""); setAttempt(value => value + 1); }}>Try again</button> : <p role="status" className={styles.fine}>Loading the latest plan…</p> : <>
       {plan && <div className={styles.current} data-closed={closedAction(plan.status)}><ClipboardList size={16} aria-hidden="true" /><div><strong>{actionLabel(plan.kind)} · {actionStatusLabel(plan.status)}</strong><p>{stockQuantity(plan.quantity, item.unit)}, {closedAction(plan.status) ? `updated ${stockDate(plan.updatedAt, timeZone, true)}` : `due ${stockDate(plan.dueAt, timeZone, true)}`}</p>{!canManage && <p>{plan.notes}</p>}{plan.kind === "REDISTRIBUTE" && <Link href="/redistribution">Open redistribution</Link>}</div></div>}
       {canManage ? <ActionForm key={plan?.revision ?? 0} item={item} plan={plan} give={suggestion} timeZone={timeZone} pending={pending} onSubmit={save} />
-        : !plan && <p className={styles.fine}>No plan has been recorded. An owner or admin can add one.</p>}
+        : !plan && <p className={styles.fine}>No plan has been recorded. A manager can add one.</p>}
     </>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     {message && <p className={styles.saved} role="status">{message}</p>}

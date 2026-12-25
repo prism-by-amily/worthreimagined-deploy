@@ -5,9 +5,9 @@ import { handle, input, json } from "@/lib/inventory/http";
 import { parseProduct } from "@/lib/inventory/validation";
 import { InventoryError } from "@/lib/inventory/errors";
 
-export async function GET(request: Request) { return handle(async () => json(await searchProducts(await activeContext(), request))); }
+export async function GET(request: Request) { return handle(async () => json(await searchProducts(await activeContext("deliveries"), request))); }
 export async function POST(request: Request) { return handle(async () => {
-  const context = await activeContext(true);
+  const context = await activeContext("deliveries", true);
   const draft = parseProduct(await input(request));
   const product = await getDb().$transaction(async (tx) => {
     const fresh = await locationContext(context.userId, context.locationId, tx);

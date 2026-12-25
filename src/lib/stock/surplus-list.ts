@@ -1,5 +1,6 @@
 import { Decimal } from "@/lib/inventory/quantities";
 import type { ActionKind, ActionStatus } from "@/lib/expiry/actions";
+import type { AllergenStatus } from "@/lib/allergens/allergens";
 import type { StockOutlook } from "./outlook";
 import type { SafeAmount, SurplusAdvice } from "./surplus";
 
@@ -13,7 +14,7 @@ export type SurplusGroup = typeof surplusGroups[number];
 
 export type SurplusPlan = { kind: ActionKind; status: ActionStatus; quantity: string; revision: number };
 /** What the page needs from a batch record. Cost is per gram, millilitre or piece, or null when unknown. */
-export type BatchFacts = { id: string | null; unitCost: string | null; eligible: string | null; plan: SurplusPlan | null };
+export type BatchFacts = { id: string | null; unitCost: string | null; eligible: string | null; plan: SurplusPlan | null; allergens: AllergenStatus | null };
 export type SurplusBatch = BatchFacts & {
   code: string; at: string; leftover: string;
   /** Missing until the ingredient has enough recent counts. */
@@ -30,7 +31,7 @@ export type SurplusView = {
 };
 
 const DAY = 86_400_000;
-const noFacts: BatchFacts = { id: null, unitCost: null, eligible: null, plan: null };
+const noFacts: BatchFacts = { id: null, unitCost: null, eligible: null, plan: null, allergens: null };
 
 /** One ingredient that may have food left over, or null when nothing is at risk. */
 export function surplusItem(base: Pick<SurplusItem, "productId" | "unit" | "name" | "categoryId"> & { checkedAt: Date }, outlook: StockOutlook, surplus: SurplusAdvice | null, facts: (code: string, at: string) => BatchFacts | undefined): SurplusItem | null {

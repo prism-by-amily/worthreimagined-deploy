@@ -6,7 +6,7 @@ import { createOffer } from "@/lib/redistribution/service";
 
 export async function POST(request: Request) {
   return handle(async () => {
-    const result = await createOffer(await activeContext(), parseOfferInput(await input(request, 6000)));
+    const result = await createOffer(await activeContext("redistribution"), parseOfferInput(await input(request, 6000)));
     revalidatePath("/redistribution");
     return json(result, result.replayed ? 200 : 201);
   });

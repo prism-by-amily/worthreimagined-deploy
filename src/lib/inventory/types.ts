@@ -1,3 +1,5 @@
+import type { AllergenLabel } from "@/lib/allergens/allergens";
+
 export type Unit = "G" | "KG" | "ML" | "L" | "EACH";
 export type TrackingMode = "PACKAGED" | "BULK";
 export type StorageType = "AMBIENT" | "CHILLED" | "FROZEN";
@@ -28,15 +30,23 @@ export type BatchInput = {
   storageLocationId: string | null; quarantineStorageLocationId: string | null;
   packagingCondition: "INTACT" | "DAMAGED" | "OPENED" | "UNKNOWN";
   deliveryTemperature: string | null; dispositionReason: string | null; qualityReviewNote: string | null;
+  /** The allergen check this batch's own label was read against, or null when nobody compared it. */
+  allergenCheckId: string | null;
   cost: { basis: "PER_CONTAINER" | "PER_UNIT" | "TOTAL_BATCH"; amount: string; currency: "GBP" } | null;
 };
 export type RegistrationInput = {
   expectedLocationId: string; supplier: ReferenceOrDraft<SupplierDraft>;
   receivedAt: string; invoiceReference: string | null; notes: string | null; batches: BatchInput[];
+  /** The expected delivery this one fulfils. Left out, not null, so earlier saved requests still match on a retry. */
+  expectedDeliveryId?: string;
 };
-export type LocationOption = { id: string; name: string; organisationId: string; organisationName: string; timeZone: string; currency: string; canRegisterStock: boolean; canManage: boolean };
+export type LocationOption = { id: string; name: string; organisationId: string; organisationName: string; timeZone: string; currency: string; access: "MANAGER" | "STAFF"; canRegisterStock: boolean; canManage: boolean };
 export type InventoryBootstrap = { available: boolean; locations: LocationOption[]; selectedId: string; organisations: { id: string; name: string; role: string }[] };
-export type ProductOption = ProductDraft & { id: string };
+/** What a person receiving stock compares the label with. Missing for a product that was never checked. */
+export type DeliveryAllergens = { checkId: string; status: "VERIFIED"; label: AllergenLabel } | { status: "ON_HOLD"; reason: string };
+export type ProductOption = ProductDraft & { id: string; allergenCheck?: DeliveryAllergens | null };
 export type OpeningRuleInput = Pick<ProductDraft, "manufacturerOpeningInstructions" | "openingLifeHours" | "openingRuleVerification" | "afterOpeningStorageType" | "afterOpeningStorageInstructions" | "openingRuleEvidence">;
 export type StorageOption = { id: string; name: string; type: StorageType; quarantine: boolean };
-export type RegistrationResult = { receiptId: string; batchIds: string[]; batchCodes: string[]; containerCount: number; replayed: boolean };
+export type RegistrationResult = { receiptId: string; batchIds: string[]; batchCodes: string[]; containerCount: number; replayed: boolean;
+  /** Managers only: which delivery an already imported file belongs to. */
+  original?: { supplier: { id: string; name: string }; recordedAt: string } };

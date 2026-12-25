@@ -182,8 +182,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 
 /* One minimal system across authentication, workspace, and fallback pages. */
 .home-word-background > .minimal-page-nav { position: absolute; top: 34px; left: 44px; }
-.minimal-wordmark { display: inline-block; font: 30px/.9 Georgia, 'Times New Roman', serif; letter-spacing: -1.3px; }
-.minimal-wordmark > span { display: block; margin-top: 9px; font: 8px/1.2 Arial, Helvetica, sans-serif; letter-spacing: 2px; text-transform: uppercase; }
+.brand-logo { display: inline-block; flex-shrink: 0; border-radius: 8px; }
+.brand-logo > img { display: block; width: auto; height: 46px; }
 .minimal-auth-main { min-height: 100dvh; display: grid; place-items: center; padding: 110px 24px 70px; }
 .minimal-auth-panel { width: 100%; max-width: 340px; }
 .minimal-auth-panel.auth-card { max-width: 420px; padding: 36px 38px; background: #fffdf7ed; border: 1px solid #dfe3d5; border-radius: 20px; box-shadow: 0 12px 45px -24px #213c3026; backdrop-filter: blur(10px); }
@@ -232,9 +232,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .premium-home-nav a:hover svg { transform: translate(2px, -2px); }
 .premium-home-main { padding: 120px 32px; }
 .premium-home-identity { position: relative; width: min(100%, 480px); padding-bottom: 14px; animation: premium-arrive .85s cubic-bezier(.2,.65,.3,1) both; }
-.premium-home-worth { display: block; font: 400 clamp(112px, 14vw, 178px)/.9 'Bodoni 72', Didot, 'Times New Roman', serif; letter-spacing: -.065em; padding-right: .065em; color: #233e31; text-shadow: 0 2px 0 #fffdf855; }
-.premium-home-reimagined { display: flex; align-items: center; justify-content: center; gap: 23px; margin-top: 30px; color: #7b806c; font-size: 9px; font-weight: 400; line-height: 1.5; letter-spacing: .58em; padding-left: .58em; text-transform: uppercase; }
-.premium-home-reimagined::before, .premium-home-reimagined::after { content: ""; display: block; width: 34px; height: 1px; background: #a59c7d66; flex-shrink: 0; }
+.premium-home-logo { display: block; width: min(100%, clamp(270px, 32vw, 420px)); height: auto; margin-inline: auto; }
 .premium-home-start { display: inline-flex; align-items: center; justify-content: center; gap: 31px; margin-top: 56px; min-height: 48px; padding: 14px 23px; border: 1px solid #244333; border-radius: 999px; background: #244333; color: #faf8f0; box-shadow: 0 4px 16px -8px #203a3166, inset 0 1px 0 #ffffff0d; font-size: 11px; letter-spacing: .035em; transition: background .25s ease, box-shadow .25s ease, transform .25s ease; }
 .premium-home-start svg { color: #e2c4a4; transition: transform .25s ease; }
 .premium-home-start:hover { background: #2e503d; box-shadow: 0 8px 23px -11px #203a3180; transform: translateY(-1px); }
@@ -244,9 +242,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .premium-home-frame { inset: 12px; }
   .home-word-background > .premium-home-nav { top: 26px; right: 31px; }
   .premium-home-main { padding: 100px 28px; }
-  .premium-home-worth { font-size: clamp(108px, 25vw, 150px); }
-  .premium-home-reimagined { gap: 14px; margin-top: 26px; font-size: 8px; letter-spacing: .46em; }
-  .premium-home-reimagined::before, .premium-home-reimagined::after { width: 23px; }
   .premium-home-start { margin-top: 43px; min-height: 46px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -273,11 +268,6 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .app-shell :where(button, a, summary, select, input):focus-visible, .app-dialog :where(button, a, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 .app-shell :where(button:not(:disabled), summary), .app-dialog button { cursor: pointer; }
 .app-shell svg, .app-dialog svg { flex-shrink: 0; }
-.app-brand-lockup { display: inline-flex; align-items: center; gap: 12px; width: max-content; color: var(--primary); border-radius: 8px; }
-.app-brand-lockup > img { width: 40px; height: 40px; }
-.app-brand-lockup > .minimal-wordmark { font-size: 29px; }
-.app-brand-lockup .minimal-wordmark > span { margin-top: 7px; }
-.app-brand-icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 9px; }
 .app-icon-button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 48px; min-height: 48px; border: 0; border-radius: 50%; color: var(--muted-foreground); background: var(--muted); transition: background .15s, color .15s; }
 .app-icon-button:hover { background: var(--border); color: var(--primary); }
 .app-topbar {
@@ -345,7 +335,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .app-navigation > ul { gap: 0; min-height: 100%; }
 .app-navigation li { flex-shrink: 0; }
 .app-nav-group + .app-nav-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
-.app-navigation .app-nav-group:last-child { margin-top: auto; border-top: 0; }
+.app-navigation .app-nav-group[data-footer] { margin-top: auto; border-top: 0; }
 /* The icon rail shows a line between groups. The heading stays available to screen readers. */
 .app-nav-heading { display: block; height: 0; overflow: hidden; padding-inline: 12px; color: var(--muted-foreground); font-size: 12px; font-weight: 600; line-height: 20px; white-space: nowrap; opacity: 0; }
 .app-nav-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; overflow: hidden; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 22px; background: var(--background); color: var(--muted-foreground); font-size: 14px; line-height: 1.4; text-align: left; white-space: nowrap; transition: background .15s, color .15s; }
@@ -359,9 +349,11 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .app-workspace { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; border-radius: 16px; }
 .app-main { flex: 1; min-width: 0; width: 100%; padding: 18px 16px 48px; scroll-margin-top: 16px; }
 .app-main:focus { outline: none; }
-/* Headings and tabs stay still between a loading screen and its page. Everything below them eases in. */
-.app-main > :not(.app-page-heading, :has(.app-page-heading)),
-.app-main > :has(.app-page-heading) > :not(.app-page-heading, nav, dialog, :has(.app-page-heading)) { animation: app-arrive .36s cubic-bezier(.22, 1, .36, 1) backwards; }
+/* Skeleton handoff: headings, tabs and placeholders stay still, then real content fades up in the same place. */
+[data-handoff],
+.app-main > :not(.app-page-heading, [data-skeleton], :has(.app-page-heading)),
+.app-main > :has(.app-page-heading) > :not(.app-page-heading, nav, dialog, [data-skeleton], :has(.app-page-heading)) { animation: app-handoff .3s ease-out backwards; }
+@keyframes app-handoff { from { opacity: .3; } }
 @keyframes app-arrive { from { opacity: 0; transform: translateY(8px); } }
 .app-eyebrow { display: block; color: var(--muted-foreground); font-size: 11px; line-height: 1.5; letter-spacing: .14em; text-transform: uppercase; }
 .app-page-heading { margin-bottom: 32px; }
@@ -452,9 +444,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .app-shell { display: block; height: auto; min-height: 100dvh; padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .app-topbar { position: sticky; top: max(12px, env(safe-area-inset-top)); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 8px; padding: 14px 12px 26px; border-radius: 20px; }
   .app-topbar-brand { grid-column: 1; grid-row: 1; gap: 6px; }
-  .app-topbar-brand .app-brand-lockup { gap: 8px; }
-  .app-topbar-brand .app-brand-lockup > img { width: 32px; height: 32px; }
-  .app-topbar-brand .minimal-wordmark { font-size: 25px; }
+  .app-topbar-brand .brand-logo > img { height: 42px; }
   .app-mobile-menu { display: inline-flex; width: 44px; min-height: 44px; background: transparent; }
   .app-topbar-account { grid-column: 2; grid-row: 1; gap: 2px; }
   .app-topbar-account .app-icon-button { width: 44px; min-height: 44px; }
@@ -479,12 +469,9 @@ button, a { -webkit-tap-highlight-color: transparent; }
   .app-footer { margin-inline: 4px; }
   .app-dialog:not(.app-mobile-drawer) { padding: 18px; }
 }
-@media (max-width: 379px) {
-  .app-topbar-brand .app-brand-lockup > img { display: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   .app-shell, .app-shell *, .app-dialog, .app-dialog *, .app-dialog::backdrop { transition: none !important; scroll-behavior: auto !important; }
-  .app-main > *, .app-main > * > *, .app-popover, .app-nav-tooltip { animation: none !important; }
+  [data-handoff], .app-main > *, .app-main > * > *, .app-popover, .app-nav-tooltip { animation: none !important; }
 }
 
 .auth-text-button { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }

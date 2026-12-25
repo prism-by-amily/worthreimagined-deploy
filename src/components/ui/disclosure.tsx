@@ -5,11 +5,12 @@ import { cn } from "@/lib/utils";
 
 // Plain disclosure content uses normal Tab navigation, rather than menu roles
 // that would require a separate arrow-key interaction model.
-export function Disclosure({ label, trigger, children, className }: {
+export function Disclosure({ label, trigger, children, className, onOpen }: {
   label: string;
   trigger: ReactNode;
   children: ReactNode;
   className?: string;
+  onOpen?: () => void;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -33,7 +34,7 @@ export function Disclosure({ label, trigger, children, className }: {
   }, []);
 
   return (
-    <details ref={ref} className={cn("app-disclosure", className)} onBlur={(event) => {
+    <details ref={ref} className={cn("app-disclosure", className)} onToggle={(event) => { if (event.currentTarget.open) onOpen?.(); }} onBlur={(event) => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
     }}>
       <summary className="app-icon-button" aria-label={label}>{trigger}</summary>

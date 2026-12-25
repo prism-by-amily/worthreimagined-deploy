@@ -8,7 +8,7 @@ const levels = busyLevels.map((_, level) => level as BusyLevel);
 const view = sampleSurplus(asOf, zone), find = (name: string) => view.items.find(item => item.name === name)!;
 const everything = { q: "", categoryId: "", group: "" as const, level: 0 as BusyLevel };
 const batch = (changes: Partial<SurplusBatch> = {}): SurplusBatch => ({
-  id: "b", code: "B", at: "2026-12-22T00:00:00.000Z", leftover: "5000", unitCost: null, eligible: null, plan: null,
+  id: "b", code: "B", at: "2026-12-22T00:00:00.000Z", leftover: "5000", unitCost: null, eligible: null, plan: null, allergens: null,
   safe: { stock: "12000", unproven: null, passed: 19, tested: 20, record: "01111111111111111111", levels: [["5000", "3000"], ["4400", "2000"], ["3500", "500"], ["2000", "0"]].map(([leftover, quantity]) => ({ leftover, quantity })) }, ...changes,
 });
 const item = (name: string, batches = [batch()], changes: Partial<SurplusItem> = {}): SurplusItem =>

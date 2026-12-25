@@ -247,7 +247,8 @@ submission, 422 invalid input and 503 unavailable inventory schema.
 | --- | --- | --- |
 | `/options` | GET | Ingredients, categories, storage, policies, last check and capabilities; `q`, `page` (50 ingredients/page) |
 | `/balances` | GET | Batches and containers with current stock revisions; `q`, `productId`, `categoryId`, `storageId`, `expiry=expired\|next7\|unknown`, `page` (25/page) |
-| `/movements` | GET | Ledger; `q`, `type`, `productId`, `from`, `to`, `page` (50/page) |
+| `/movements` | GET | Ledger, 50 lines/page; `q`, `type`, `productId`, `from`, `to`, `page`. A delivery is one line per batch and bucket (`packs` × `packQuantity`); stored entries stay per pack |
+| `/movements?packsOf=<line id>` | GET | The pack entries behind one delivery line, oldest first; `page` (50/page) |
 | `/movements` | POST | Record validated stock movement |
 | `/reconciliations` | GET | Saved sessions; `status`, `page` (25/page) |
 | `/reconciliations` | POST | Create snapshot with selected `productIds` |
@@ -333,9 +334,9 @@ rollback, roles, cross-organisation/location access, historical immutability,
 compensating entries, late-movement flags, policies and query summaries. Fixtures
 use synthetic organisations, memberships, products, receipts and counts.
 
-The isolated **schema-only** branch is `dev-stock-engine-synthetic-20261216`
-(`br-cold-star-bjor2qkc`) in the existing project. No production rows were copied.
-It expires **23 December 2026 at 18:00 UTC**. The runner substitutes only its guarded
+The isolated **schema-only** branch is `dev-synthetic-20261223`
+(`br-cold-rain-bj6nklai`) in the existing project. No production rows were copied.
+It expires **6 January 2027 at 18:00 UTC**. The runner substitutes only its guarded
 host/Auth URL in the child process, leaving `.env*` and production pointers intact.
 Synthetic data stays on that disposable branch; append-only audit rows are not
 disabled or deleted to clean up fixtures. Repeated tests use new synthetic IDs.

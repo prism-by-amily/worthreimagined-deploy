@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
-import { locationContext } from "@/lib/inventory/context";
+import { parseAllergenInput } from "@/lib/allergens/allergens";
+import { getProductAllergens, saveProductAllergens } from "@/lib/allergens/service";
+import { locationContext, type InventoryContext } from "@/lib/inventory/context";
 import { Decimal } from "@/lib/inventory/quantities";
 import { getActionPlan, saveActionPlan } from "@/lib/expiry/action-plans";
 import { parseAccountSetup, parseAddress } from "@/lib/accounts/input";
@@ -11,8 +13,13 @@ import { parseOfferInput } from "@/lib/redistribution/offers";
 import { cancelOffer, createOffer } from "@/lib/redistribution/service";
 import { listPublicOffers } from "@/lib/redistribution/public";
 
-if (process.env.WORTH_ACCOUNT_TEST_BRANCH !== "br-cold-star-bjor2qkc" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-curly-cherry-bje2gs7w")) throw new Error("Only run this test on the isolated synthetic branch.");
+if (process.env.WORTH_ACCOUNT_TEST_BRANCH !== "br-cold-rain-bj6nklai" || !new URL(process.env.DATABASE_URL!).hostname.startsWith("ep-calm-moon-bjxk2wdd")) throw new Error("Only run this test on the isolated synthetic branch.");
 const db = getDb();
+/** Offers need a checked label, so this batch's is read first. */
+async function checkLabel(context: InventoryContext, productId: string, batchId: string) {
+  const { revision } = await getProductAllergens(context, productId);
+  await saveProductAllergens(context, productId, parseAllergenInput({ action: "VERIFY", expectedLocationId: context.locationId, expectedRevision: revision, requestKey: randomUUID(), contains: ["MILK"], mayContain: [], details: null, evidence: "Synthetic label", wholeLabelRead: true, batches: [{ id: batchId, match: "CURRENT" }] }));
+}
 const run = randomUUID().slice(0, 8);
 const ids = { charity: `test-charity-${run}`, individual: `test-individual-${run}`, organisation: `test-organisation-${run}` };
 const search = { q: "", mode: "all" as const, page: 1 };
@@ -58,7 +65,7 @@ try {
   await assert.rejects(db.restaurantLocation.update({ where: { id: first.locationId }, data: { town: null } }), /restaurant_location_address_complete/);
 
   // --- Existing synthetic stock: offers for each audience ---
-  const batches = await db.inventoryBatch.findMany({ take: 100, where: { trackingMode: "PACKAGED", printedDeadlineAt: { gt: new Date(Date.now() + 21_600_000) }, dateType: { in: ["USE_BY", "BEST_BEFORE"] }, containers: { some: { disposition: "ACCEPTED", state: "SEALED", remainingQuantity: { gt: 0 } } }, OR: [{ expiryAction: null }, { expiryAction: { offers: { none: { status: "AVAILABLE", deletedAt: null, collectionEnd: { gt: new Date() } } } } }] }, select: { id: true, internalCode: true, organisationId: true, restaurantLocationId: true, quantityPerContainer: true, containers: { where: { disposition: "ACCEPTED", state: "SEALED", remainingQuantity: { gt: 0 } }, select: { remainingQuantity: true } } } });
+  const batches = await db.inventoryBatch.findMany({ take: 100, where: { trackingMode: "PACKAGED", printedDeadlineAt: { gt: new Date(Date.now() + 21_600_000) }, dateType: { in: ["USE_BY", "BEST_BEFORE"] }, containers: { some: { disposition: "ACCEPTED", state: "SEALED", remainingQuantity: { gt: 0 } } }, OR: [{ expiryAction: null }, { expiryAction: { offers: { none: { status: "AVAILABLE", deletedAt: null, collectionEnd: { gt: new Date() } } } } }] }, select: { id: true, productId: true, internalCode: true, organisationId: true, restaurantLocationId: true, quantityPerContainer: true, containers: { where: { disposition: "ACCEPTED", state: "SEALED", remainingQuantity: { gt: 0 } }, select: { remainingQuantity: true } } } });
   const batch = batches.find((item) => item.quantityPerContainer && item.containers.reduce((sum, container) => sum.plus(container.remainingQuantity), new Decimal(0)).gte(item.quantityPerContainer.mul(3)));
   assert(batch, "Need a batch with three unopened containers.");
   owner = await db.membership.findFirstOrThrow({ where: { organisationId: batch.organisationId, role: { in: ["OWNER", "ADMIN"] } }, select: { userId: true } });
@@ -68,6 +75,7 @@ try {
   assert(total.gte(capacity.mul(3)), "Need three unopened containers.");
   const previous = (await getActionPlan(context, batch.id)).plan;
   const dueAt = new Date(Date.now() + 10_800_000).toISOString();
+  await checkLabel(context, batch.productId, batch.id);
   const { plan } = await saveActionPlan(context, batch.id, { expectedLocationId: context.locationId, expectedRevision: previous?.revision ?? 0, requestKey: randomUUID(), kind: "REDISTRIBUTE", status: "PLANNED", quantity: total.toFixed(), dueAt, notes: "Account types test." });
   const offerFor = async (audience: "EVERYONE" | "CHARITIES" | "INDIVIDUALS") => {
     const offer = await createOffer(context!, parseOfferInput({ expectedLocationId: context!.locationId, planId: plan.id, expectedRevision: plan.revision, requestKey: randomUUID(), quantity: capacity.toFixed(), mode: "DONATION", audience, priceMinor: 0, collectionStart: new Date(Date.now() + 600_000).toISOString(), collectionEnd: new Date(Date.now() + 3_600_000).toISOString(), notes: `For ${audience}` }));

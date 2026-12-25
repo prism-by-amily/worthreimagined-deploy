@@ -3,11 +3,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "@/components/ui/dialog";
+import { AccessContext } from "./access-context";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import type { ShellUser } from "./user-menu";
 import type { InventoryBootstrap } from "@/lib/inventory/types";
 import { AddStockDrawer } from "@/components/inventory/add-stock-drawer";
+import { ADD_STOCK_EVENT } from "@/components/inventory/staff-deliveries";
 import { inventoryRequest, messageFor } from "@/components/inventory/client-api";
 import { SIDEBAR_COOKIE } from "@/lib/app-navigation";
 
@@ -25,6 +27,9 @@ export function AppShell({ user, bootstrap, sidebarExpanded = false, children }:
   const [draftResetKey, setDraftResetKey] = useState(0);
   const [selecting, setSelecting] = useState(false);
   const [selectionError, setSelectionError] = useState("");
+  // The menu follows the selected restaurant. With none chosen, staff everywhere still get the staff menu.
+  const selected = bootstrap.locations.find(option => option.id === bootstrap.selectedId);
+  const access = selected?.access ?? (bootstrap.locations.length && bootstrap.locations.every(option => option.access === "STAFF") ? "STAFF" : "MANAGER");
 
   async function selectLocation(id: string) {
     if (selecting || stockBusy || id === bootstrap.selectedId) return;
@@ -50,6 +55,13 @@ export function AppShell({ user, bootstrap, sidebarExpanded = false, children }:
     };
   }, []);
 
+  useEffect(() => {
+    // Pages without their own drawer (the staff Deliveries page) ask the shell to open it.
+    function openStock() { setStockOpen(true); }
+    window.addEventListener(ADD_STOCK_EVENT, openStock);
+    return () => window.removeEventListener(ADD_STOCK_EVENT, openStock);
+  }, []);
+
   function toggleSidebar() {
     setExpanded(!expanded);
     rememberSidebar(!expanded);
@@ -58,13 +70,13 @@ export function AppShell({ user, bootstrap, sidebarExpanded = false, children }:
   return (
     <div className="app-shell" data-sidebar={expanded ? "expanded" : "collapsed"}>
       <Topbar user={user} bootstrap={bootstrap} mobileOpen={mobileOpen} onOpenNavigation={() => setMobileOpen(true)} onAddStock={() => setStockOpen(true)} onSelectLocation={selectLocation} selectionBusy={selecting || stockBusy || stockOpen} selectionError={selectionError} />
-      <aside className="app-sidebar" aria-label="Workspace sidebar"><Sidebar expanded={expanded} drawerOpen={mobileOpen} onToggle={toggleSidebar} onOpenDrawer={() => setMobileOpen(true)} /></aside>
+      <aside className="app-sidebar" aria-label="Workspace sidebar"><Sidebar access={access} expanded={expanded} drawerOpen={mobileOpen} onToggle={toggleSidebar} onOpenDrawer={() => setMobileOpen(true)} /></aside>
       <div className="app-workspace">
-        <main id="main" tabIndex={-1} className="app-main">{children}</main>
+        <main id="main" tabIndex={-1} className="app-main"><AccessContext value={access}>{children}</AccessContext></main>
         <footer className="app-footer"><span>Worth Reimagined</span><span>See potential. Create opportunity.</span></footer>
       </div>
       <Dialog id="mobile-sidebar" title="Your workspace" className="app-mobile-drawer" open={mobileOpen} onClose={() => setMobileOpen(false)}>
-        <Sidebar mobile onNavigate={() => setMobileOpen(false)} />
+        <Sidebar access={access} mobile onNavigate={() => setMobileOpen(false)} />
       </Dialog>
       <AddStockDrawer open={stockOpen} onClose={() => setStockOpen(false)} bootstrap={bootstrap} resetKey={draftResetKey} onDirtyChange={setDraftDirty} onBusyChange={setStockBusy} />
     </div>

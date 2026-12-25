@@ -7,9 +7,12 @@ import { InventoryError } from "@/lib/inventory/errors";
 import { recordedProduct } from "@/lib/inventory/listing";
 import { Decimal } from "@/lib/inventory/quantities";
 import { actionView, planSelect } from "@/lib/expiry/action-plans";
+import type { BatchAllergens } from "@/lib/allergens/allergens";
+import { allergenJoins, allergensConfirmed, batchAllergens, unknownAllergens } from "@/lib/allergens/batches";
 import { liveTotal, OFFER_PAGE_SIZE as PAGE_SIZE, offerBlock, offerGroups, validateOffer, type OfferCounts, type OfferInput, type OfferListing, type OfferSearch, type OfferStatus, type PlannedStock } from "./offers";
 
 const stockSelect = { ...planSelect, batchId: true, unit: true, batch: { select: {
+  productId: true,
   internalCode: true, manufacturerBatchNumber: true, dateType: true, printedExpiryDate: true, printedDeadlineAt: true, quantityPerContainer: true, productSnapshot: true,
   product: { select: { name: true, brand: true } }, storage: { select: { name: true } },
 } } } as const;
@@ -36,11 +39,13 @@ export function facts(scope: FactScope, at: Date) {
       p.quantity AS planned_quantity, p.updated_at,
       b.date_type, b.printed_expiry_date, b.printed_deadline_at,
       concat_ws(' ', pr.name, pr.brand, b.internal_code, b.manufacturer_batch_number) AS search_text,
+      b.product_id, pr.name AS product_name, bc.check_id AS allergen_check_id, ${allergensConfirmed} AS allergens_confirmed,
       h.eligible::text AS eligible, a.allocated::text AS allocated,
       GREATEST(0, LEAST(p.quantity, h.eligible) - a.allocated)::text AS available
     FROM expiry_action_plans p
     JOIN inventory_batches b ON b.id = p.batch_id AND b.organisation_id = p.organisation_id AND b.restaurant_location_id = p.restaurant_location_id
     JOIN products pr ON pr.id = b.product_id AND pr.organisation_id = b.organisation_id
+    ${allergenJoins}
     CROSS JOIN LATERAL (
       SELECT CASE WHEN b.tracking_mode = 'BULK' THEN b.bulk_available_quantity ELSE COALESCE((
         SELECT SUM(c.remaining_quantity) FROM inventory_containers c
@@ -68,20 +73,21 @@ export function facts(scope: FactScope, at: Date) {
         OR f.planned_quantity < f.allocated::numeric OR f.eligible::numeric < f.allocated::numeric
         OR o.collection_end > f.due_at OR f.date_type = 'UNKNOWN'
         OR (f.date_type IN ('USE_BY', 'BEST_BEFORE') AND (f.printed_expiry_date IS NULL OR f.printed_deadline_at IS NULL OR f.printed_deadline_at <= ${at}))
+        OR NOT f.allergens_confirmed
       THEN 'NEEDS_REVIEW' ELSE 'AVAILABLE' END,
       o.mode::text, f.search_text, o.created_at, f."planId", f.eligible, f.allocated, f.available
     FROM redistribution_offers o JOIN facts f ON f."planId" = o.plan_id
     WHERE ${offers}
   )`;
 }
-function stockView(plan: PlanRecord, fact: Fact, at: string, timeZone: string): PlannedStock {
+function stockView(plan: PlanRecord, fact: Fact, allergens: BatchAllergens | undefined, at: string, timeZone: string): PlannedStock {
   const snapshot = recordedProduct(plan.batch.productSnapshot);
   const stock: PlannedStock = {
-    plan: actionView(plan), batchId: plan.batchId, batchCode: plan.batch.internalCode, batchLabel: plan.batch.manufacturerBatchNumber ?? plan.batch.internalCode,
+    plan: actionView(plan), batchId: plan.batchId, productId: plan.batch.productId, batchCode: plan.batch.internalCode, batchLabel: plan.batch.manufacturerBatchNumber ?? plan.batch.internalCode,
     name: plan.batch.product.name, brand: plan.batch.product.brand, unit: plan.unit, quantityPerContainer: plan.batch.quantityPerContainer?.toFixed() ?? null,
     available: new Decimal(fact.available).toFixed(), eligible: new Decimal(fact.eligible).toFixed(), allocated: new Decimal(fact.allocated).toFixed(), dateType: plan.batch.dateType,
     printedDate: plan.batch.printedExpiryDate?.toISOString() ?? null, printedDeadlineAt: plan.batch.printedDeadlineAt?.toISOString() ?? null,
-    allergens: snapshot.allergenVerification === "VERIFIED" && snapshot.allergens ? snapshot.allergens.join(", ") || "Verified no declared allergens" : "Allergen information needs verification",
+    allergens: allergens ?? unknownAllergens,
     storage: snapshot.storageInstructions ?? plan.batch.storage?.name ?? "Storage instructions not recorded", blocked: null,
   };
   stock.blocked = offerBlock(stock, at, timeZone);
@@ -91,7 +97,7 @@ function stockView(plan: PlanRecord, fact: Fact, at: string, timeZone: string): 
 async function freshContext(context: InventoryContext, tx: Prisma.TransactionClient, write = false) {
   const fresh = await locationContext(context.userId, context.locationId, tx);
   if (fresh.organisationId !== context.organisationId) throw new InventoryError(409, "The restaurant changed. Reload this page.");
-  if (write && !fresh.canManage) throw new InventoryError(403, "Only an owner or admin can manage redistribution offers.");
+  if (write && !fresh.canManage) throw new InventoryError(403, "Only a manager can manage redistribution offers.");
   return fresh;
 }
 
@@ -108,12 +114,13 @@ export async function listOffers(context: InventoryContext, search: OfferSearch)
     const keys = await tx.$queryRaw<RowKey[]>(Prisma.sql`${base} SELECT id, source, status, "planId", eligible, allocated, available FROM rows ${where} ORDER BY array_position(${[...offerGroups]}::text[], status), sort_at DESC, id DESC, source LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`);
     const plans = await tx.expiryActionPlan.findMany({ where: { id: { in: keys.map((row) => row.planId) }, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId }, select: stockSelect });
     const offers = await tx.redistributionOffer.findMany({ where: { id: { in: keys.filter((row) => row.source === "offer").map((row) => row.id) }, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId } });
+    const allergens = await batchAllergens(tx, { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId }, plans.map((plan) => plan.batchId));
     const planMap = new Map(plans.map((plan) => [plan.id, plan])); const offerMap = new Map(offers.map((offer) => [offer.id, offer]));
     const location = await tx.restaurantLocation.findUniqueOrThrow({ where: { id: fresh.locationId }, select: { name: true, addressLine1: true, addressLine2: true, town: true, postcode: true, collectionPhone: true } });
     const address = location.addressLine1 && location.town && location.postcode ? { addressLine1: location.addressLine1, addressLine2: location.addressLine2, town: location.town, postcode: location.postcode, collectionPhone: location.collectionPhone } : null;
     return { search: { ...search, page }, total, pages, counts, locationId: fresh.locationId, locationName: location.name, address, timeZone: fresh.timeZone, currency: fresh.currency, canManage: fresh.canManage, asOf: at.toISOString(), items: keys.map((key) => {
       const plan = planMap.get(key.planId)!; const offer = key.source === "offer" ? offerMap.get(key.id) : undefined;
-      return { id: key.id, source: key.source, status: key.status, stock: stockView(plan, key, at.toISOString(), fresh.timeZone), quantity: offer?.quantity.toFixed() ?? new Decimal(key.available).toFixed(), mode: offer?.mode ?? null, audience: offer?.audience ?? null, priceMinor: offer?.priceMinor ?? 0, currency: offer?.currency ?? fresh.currency, collectionStart: offer?.collectionStart.toISOString() ?? null, collectionEnd: offer?.collectionEnd.toISOString() ?? null, notes: offer?.notes ?? plan.notes };
+      return { id: key.id, source: key.source, status: key.status, stock: stockView(plan, key, allergens.get(plan.batchId), at.toISOString(), fresh.timeZone), quantity: offer?.quantity.toFixed() ?? new Decimal(key.available).toFixed(), mode: offer?.mode ?? null, audience: offer?.audience ?? null, priceMinor: offer?.priceMinor ?? 0, currency: offer?.currency ?? fresh.currency, collectionStart: offer?.collectionStart.toISOString() ?? null, collectionEnd: offer?.collectionEnd.toISOString() ?? null, notes: offer?.notes ?? plan.notes };
     }) };
   }, { isolationLevel: "RepeatableRead" });
 }
@@ -127,8 +134,17 @@ export async function listCandidates(context: InventoryContext, q: string, reque
     const rows = await tx.$queryRaw<Fact[]>(Prisma.sql`${base} SELECT "planId", eligible, allocated, available FROM facts ${where} ORDER BY due_at, "planId" LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`);
     const plans = await tx.expiryActionPlan.findMany({ where: { id: { in: rows.map((row) => row.planId) }, organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId }, select: stockSelect });
     const map = new Map(plans.map((plan) => [plan.id, plan]));
-    return { items: rows.map((row) => stockView(map.get(row.planId)!, row, at.toISOString(), fresh.timeZone)), page, pages, total: Number(count), locationId: fresh.locationId, timeZone: fresh.timeZone, currency: fresh.currency };
+    const allergens = await batchAllergens(tx, { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId }, plans.map((plan) => plan.batchId));
+    return { items: rows.map((row) => { const plan = map.get(row.planId)!; return stockView(plan, row, allergens.get(plan.batchId), at.toISOString(), fresh.timeZone); }), page, pages, total: Number(count), locationId: fresh.locationId, timeZone: fresh.timeZone, currency: fresh.currency };
   }, { isolationLevel: "RepeatableRead" });
+}
+
+/** Products whose planned or offered food is held back only until someone reads a label. */
+export async function allergensHoldingOffers(tx: Prisma.TransactionClient, scope: Pick<InventoryContext, "organisationId" | "locationId">, at: Date) {
+  return tx.$queryRaw<{ productId: string; name: string }[]>(Prisma.sql`${facts(scope, at)} SELECT product_id AS "productId", product_name AS name FROM facts
+    WHERE kind = 'REDISTRIBUTE' AND plan_status IN ('PLANNED', 'IN_PROGRESS') AND NOT allergens_confirmed AND due_at > ${at} AND eligible::numeric > 0
+      AND date_type <> 'UNKNOWN' AND (printed_deadline_at IS NULL OR printed_deadline_at > ${at})
+    GROUP BY product_id, product_name ORDER BY min(due_at), product_id`);
 }
 
 async function serializable<T>(run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -159,7 +175,7 @@ export async function createOffer(context: InventoryContext, input: OfferInput) 
     const plan = await tx.expiryActionPlan.findFirst({ where: { id: input.planId, ...scope }, select: stockSelect });
     if (!plan) throw new InventoryError(404, "Redistribution plan not found.");
     const [fact] = await tx.$queryRaw<Fact[]>(Prisma.sql`${facts(fresh, at)} SELECT "planId", eligible, allocated, available FROM facts WHERE "planId" = ${plan.id}::uuid`);
-    validateOffer(input, stockView(plan, fact, at.toISOString(), fresh.timeZone), at.toISOString(), fresh.timeZone);
+    validateOffer(input, stockView(plan, fact, (await batchAllergens(tx, scope, [plan.batchId])).get(plan.batchId), at.toISOString(), fresh.timeZone), at.toISOString(), fresh.timeZone);
     const offer = await tx.redistributionOffer.create({ data: { ...scope, batchId: plan.batchId, planId: plan.id, planRevision: plan.revision, unit: plan.unit, quantity: input.quantity, mode: input.mode, audience: input.audience, priceMinor: input.priceMinor, currency: fresh.currency, collectionStart: new Date(input.collectionStart), collectionEnd: new Date(input.collectionEnd), notes: input.notes, requestKey: input.requestKey, payloadHash: hash, createdBy: fresh.userId }, select: { id: true } });
     return { id: offer.id, replayed: false };
   });
@@ -197,7 +213,7 @@ export async function restoreOffer(context: InventoryContext, id: string) {
       const plan = await tx.expiryActionPlan.findFirst({ where: { id: offer.planId, ...scope }, select: stockSelect });
       if (!plan) throw new InventoryError(404, "Redistribution plan not found.");
       const [fact] = await tx.$queryRaw<Fact[]>(Prisma.sql`${facts(fresh, at)} SELECT "planId", eligible, allocated, available FROM facts WHERE "planId" = ${plan.id}::uuid`);
-      validateOffer({ expectedLocationId: fresh.locationId, planId: plan.id, expectedRevision: plan.revision, requestKey: offer.requestKey, quantity: offer.quantity.toFixed(), mode: offer.mode, audience: offer.audience, priceMinor: offer.priceMinor, collectionStart: offer.collectionStart.toISOString(), collectionEnd: offer.collectionEnd.toISOString(), notes: offer.notes }, stockView(plan, fact, at.toISOString(), fresh.timeZone), at.toISOString(), fresh.timeZone, true);
+      validateOffer({ expectedLocationId: fresh.locationId, planId: plan.id, expectedRevision: plan.revision, requestKey: offer.requestKey, quantity: offer.quantity.toFixed(), mode: offer.mode, audience: offer.audience, priceMinor: offer.priceMinor, collectionStart: offer.collectionStart.toISOString(), collectionEnd: offer.collectionEnd.toISOString(), notes: offer.notes }, stockView(plan, fact, (await batchAllergens(tx, scope, [plan.batchId])).get(plan.batchId), at.toISOString(), fresh.timeZone), at.toISOString(), fresh.timeZone, true);
     }
     await tx.redistributionOffer.update({ where: { id: offer.id }, data: { deletedAt: null, deletedBy: null } });
     return { id: offer.id };

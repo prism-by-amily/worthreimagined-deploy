@@ -59,11 +59,3 @@ export function DashboardView({ dashboard }: { dashboard: Dashboard }) {
     <div className={styles.foot}><p>Updated at {updated}</p><ExpiryRefresh asOf={asOf} refreshAt={refreshAt} /></div>
   </div>;
 }
-
-export function DashboardSkeleton() {
-  return <div className={styles.page} aria-busy="true">
-    <p className="sr-only" role="status">Loading your dashboard…</p>
-    <div className={styles.horizon} data-loading="" aria-hidden="true" />
-    <div className={styles.below} aria-hidden="true"><ul className={styles.cards}>{facts.map(({ key }) => <li key={key} data-loading="" />)}</ul><div className={styles.next} data-loading="" /></div>
-  </div>;
-}

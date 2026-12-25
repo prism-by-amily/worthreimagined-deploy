@@ -1,3 +1,4 @@
+import type { AllergenLabel } from "@/lib/allergens/allergens";
 import { Decimal } from "@/lib/inventory/quantities";
 import type { RecipientType } from "@/lib/accounts/input";
 import type { Unit } from "@/lib/inventory/types";
@@ -9,8 +10,8 @@ export type PublicOffer = {
   mode: "DONATION" | "SALE"; priceMinor: number; currency: string;
   collectionStart: string; collectionEnd: string; notes: string;
   dateType: "USE_BY" | "BEST_BEFORE" | "UNKNOWN" | "NOT_APPLICABLE"; printedDate: string | null;
-  /** null when the restaurant hasn't verified allergen information. */
-  allergens: string | null; storage: string | null;
+  /** From the label a manager matched to this food. Offers without one are never listed. */
+  allergens: AllergenLabel; storage: string | null;
   restaurant: { name: string; timeZone: string; addressLine1: string; addressLine2: string | null; town: string; postcode: string; collectionPhone: string | null };
 };
 export type PublicOfferSearch = { q: string; mode: "all" | "DONATION" | "SALE"; page: number };

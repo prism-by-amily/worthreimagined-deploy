@@ -7,7 +7,7 @@ import { deleteOffer } from "@/lib/redistribution/service";
 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return handle(async () => {
-    const context = await activeContext();
+    const context = await activeContext("redistribution");
     const body = await input(request, 500) as Record<string, unknown> | null;
     if (!body || Object.keys(body).some((key) => key !== "expectedLocationId") || body.expectedLocationId !== context.locationId) throw new InventoryError(409, "The restaurant changed. Reload this offer.");
     const result = await deleteOffer(context, uuid((await params).id, "offer"));

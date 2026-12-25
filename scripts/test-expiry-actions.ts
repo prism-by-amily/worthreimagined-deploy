@@ -58,10 +58,10 @@ try {
   assert.equal(detail.plan?.status, "PLANNED");
   const memberId = `expiry-test-${randomUUID()}`;
   await db.membership.create({ data: { userId: memberId, organisationId: context.organisationId, role: "MEMBER" } });
-  await db.locationMembership.create({ data: { userId: memberId, organisationId: context.organisationId, restaurantLocationId: context.locationId, canRegisterStock: false } });
+  await db.locationMembership.create({ data: { userId: memberId, organisationId: context.organisationId, restaurantLocationId: context.locationId, role: "STAFF" } });
   const member = await locationContext(memberId, context.locationId);
   assert.equal((await getActionPlan(member, batch.id)).plan?.revision, 4);
-  await assert.rejects(saveActionPlan(member, batch.id, { ...input, expectedRevision: 4, requestKey: randomUUID() }), /Only an owner or admin/);
+  await assert.rejects(saveActionPlan(member, batch.id, { ...input, expectedRevision: 4, requestKey: randomUUID() }), /Only a manager/);
   await assert.rejects(getActionPlan({ ...context, locationId: randomUUID() }, batch.id), /not found/);
   const after = await db.inventoryContainer.findMany({ where: { id: { in: batch.containers.map((item) => item.id) } }, select: { id: true, remainingQuantity: true, state: true, disposition: true } });
   assert.deepEqual(snapshot(after), before);

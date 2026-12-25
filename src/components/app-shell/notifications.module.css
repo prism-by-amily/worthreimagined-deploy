@@ -1,0 +1,24 @@
+.bell>summary{position:relative}
+.bell>div{width:360px;max-height:min(70vh,560px);overflow-y:auto;overscroll-behavior:contain}
+/* Clear of the note under Scan QR. */
+@media(min-width:640px){.bell>div{top:calc(100% + 24px)}}
+.badge{position:absolute;top:1px;right:0;display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border:2px solid var(--app-surface);border-radius:99px;box-sizing:border-box;background:#b23b3b;color:#fff;font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.head{display:flex;align-items:baseline;justify-content:space-between;gap:1rem}
+.head>span{color:var(--muted-foreground);font-size:13px}
+.list{display:grid;margin:.6rem -8px -6px;padding:0;list-style:none}
+.list a,.waiting{display:grid;grid-template-columns:36px minmax(0,1fr) 16px;align-items:center;gap:.8rem;min-height:62px;padding:.55rem 8px;border-radius:12px;color:inherit;text-decoration:none}
+.list a{transition:background .15s}
+.list a:hover{background:var(--muted)}
+.list a:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+.list a>span:nth-child(2){display:grid;gap:.1rem}
+.list strong{font-size:14px;font-weight:700;line-height:1.35}
+.list small{color:var(--muted-foreground);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.list a>svg{color:var(--muted-foreground)}
+.icon{display:grid;place-items:center;width:36px;height:36px;border-radius:12px;background:#e4f1e8;color:#237249}
+.list [data-urgent] .icon{background:#fbefeb;color:#9c3a28}
+.clear,.missing{display:flex;align-items:flex-start;gap:.6rem;margin-top:.8rem;font-size:14px;line-height:1.5}
+.clear svg{flex:none;margin-top:.15rem;color:#237249}
+.missing{color:#805200}
+.missing svg{flex:none;margin-top:.2rem}
+.missing button{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+@media(prefers-reduced-motion:reduce){.list a{transition:none}}

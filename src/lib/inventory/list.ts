@@ -4,6 +4,7 @@ import { batchActionPlans } from "@/lib/expiry/plan-summaries";
 import type { Prisma } from "@/generated/prisma/client";
 import { locationContext, type InventoryContext } from "./context";
 import { InventoryError } from "./errors";
+import { batchAllergens, unknownAllergens } from "@/lib/allergens/batches";
 import { INVENTORY_PAGE_SIZE, recordedProduct, type InventoryItem, type InventoryListing, type InventorySearch } from "./listing";
 
 export async function listInventory(context: InventoryContext, search: InventorySearch): Promise<InventoryListing> {
@@ -56,11 +57,12 @@ export async function listInventory(context: InventoryContext, search: Inventory
       where: { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId, batchId: { in: batches.map((batch) => batch.id) }, state: { notIn: ["CONSUMED", "DISCARDED"] }, remainingQuantity: { gt: 0 } },
       _sum: { remainingQuantity: true }, _count: { _all: true },
     }) : [];
+    const allergens = await batchAllergens(tx, { organisationId: fresh.organisationId, restaurantLocationId: fresh.locationId }, batches.map((batch) => batch.id));
     const items: InventoryItem[] = batches.map((batch) => {
       const accepted = groups.find((group) => group.batchId === batch.id && group.disposition === "ACCEPTED");
       const quarantined = groups.find((group) => group.batchId === batch.id && group.disposition === "QUARANTINED");
       return {
-        action: null,
+        action: null, allergens: allergens.get(batch.id) ?? unknownAllergens,
         id: batch.id, productId: batch.productId, code: batch.internalCode, name: batch.product.name, brand: batch.product.brand, category: batch.product.category?.name ?? null,
         manufacturerBatchNumber: batch.manufacturerBatchNumber, missingBatchReason: batch.missingBatchReason,
         trackingMode: batch.trackingMode, unit: batch.unit, quantityQuality: batch.quantityQuality,
@@ -74,7 +76,8 @@ export async function listInventory(context: InventoryContext, search: Inventory
         dateType: batch.dateType, printedExpiryDate: batch.printedExpiryDate?.toISOString() ?? null, printedDeadlineAt: batch.printedDeadlineAt?.toISOString() ?? null, missingDateReason: batch.missingDateReason,
         packagingCondition: batch.packagingCondition, deliveryTemperature: batch.deliveryTemperature?.toFixed() ?? null,
         dispositionReason: batch.dispositionReason, qualityReviewNote: batch.qualityReviewNote,
-        verificationFlags: Array.isArray(batch.verificationFlags) ? batch.verificationFlags.filter((flag): flag is string => typeof flag === "string") : [],
+        // Allergens are shown from their live check; the flag only says what was known on delivery day.
+        verificationFlags: Array.isArray(batch.verificationFlags) ? batch.verificationFlags.filter((flag): flag is string => typeof flag === "string" && flag !== "ALLERGENS_UNVERIFIED") : [],
         product: recordedProduct(batch.productSnapshot), purchasePrice: batch.purchasePrice?.toFixed() ?? null,
         totalPurchaseCost: batch.totalPurchaseCost?.toFixed() ?? null, currency: batch.currency, costBasis: batch.costBasis,
         receiptId: batch.receipt.id, supplier: batch.receipt.supplier.name, invoiceReference: batch.receipt.invoiceReference, receivedAt: batch.receipt.receivedAt.toISOString(), notes: batch.receipt.notes,

@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
+import { allergenLabel } from "@/lib/allergens/allergens";
 import { recordedProduct } from "@/lib/inventory/listing";
 import type { RecipientType } from "@/lib/accounts/input";
 import { facts } from "./service";
@@ -19,6 +20,9 @@ export async function listPublicOffers(recipientType: RecipientType, search: Pub
     const where = Prisma.sql`
       FROM rows r
       JOIN redistribution_offers o ON o.id = r.id
+      JOIN facts f ON f."planId" = o.plan_id
+      -- The label this batch was matched to. "rows" already keeps offers without one out of AVAILABLE.
+      JOIN product_allergen_checks c ON c.id = f.allergen_check_id AND c.organisation_id = o.organisation_id AND c.status = 'VERIFIED'
       JOIN inventory_batches b ON b.id = o.batch_id AND b.organisation_id = o.organisation_id AND b.restaurant_location_id = o.restaurant_location_id
       JOIN products pr ON pr.id = b.product_id AND pr.organisation_id = b.organisation_id
       JOIN restaurant_locations l ON l.id = o.restaurant_location_id AND l.organisation_id = o.organisation_id
@@ -28,7 +32,7 @@ export async function listPublicOffers(recipientType: RecipientType, search: Pub
     const [{ count }] = await tx.$queryRaw<{ count: bigint }[]>(Prisma.sql`${base} SELECT count(*) ${where}`);
     const total = Number(count), pages = Math.max(1, Math.ceil(total / PUBLIC_PAGE_SIZE)), page = Math.min(search.page, pages);
     // Soonest-closing first: those are the ones someone needs to act on.
-    const keys = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`${base} SELECT o.id ${where} ORDER BY o.collection_end, o.id LIMIT ${PUBLIC_PAGE_SIZE} OFFSET ${(page - 1) * PUBLIC_PAGE_SIZE}`);
+    const keys = await tx.$queryRaw<{ id: string; contains: string[]; mayContain: string[]; details: string | null }[]>(Prisma.sql`${base} SELECT o.id, c.contains, c.may_contain AS "mayContain", c.details ${where} ORDER BY o.collection_end, o.id LIMIT ${PUBLIC_PAGE_SIZE} OFFSET ${(page - 1) * PUBLIC_PAGE_SIZE}`);
     const offers = await tx.redistributionOffer.findMany({
       where: { id: { in: keys.map((key) => key.id) } },
       select: {
@@ -52,8 +56,7 @@ export async function listPublicOffers(recipientType: RecipientType, search: Pub
         mode: offer.mode, priceMinor: offer.priceMinor, currency: offer.currency,
         collectionStart: offer.collectionStart.toISOString(), collectionEnd: offer.collectionEnd.toISOString(), notes: offer.notes,
         dateType: batch.dateType, printedDate: batch.printedExpiryDate?.toISOString() ?? null,
-        // Unverified allergen data stays explicitly unverified; it is never shown as "none".
-        allergens: snapshot.allergenVerification === "VERIFIED" && snapshot.allergens ? snapshot.allergens.join(", ") || "No declared allergens" : null,
+        allergens: allergenLabel(key),
         storage: snapshot.storageInstructions ?? batch.storage?.name ?? null,
         restaurant: { name: location.name, timeZone: location.timeZone, addressLine1: location.addressLine1!, addressLine2: location.addressLine2, town: location.town!, postcode: location.postcode!, collectionPhone: location.collectionPhone },
       }];

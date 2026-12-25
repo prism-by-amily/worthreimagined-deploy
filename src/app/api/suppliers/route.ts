@@ -1,18 +1,15 @@
-import { activeContext, locationContext } from "@/lib/inventory/context";
-import { createSupplier, searchSuppliers } from "@/lib/inventory/catalogue";
-import { getDb } from "@/lib/db";
+import { activeContext } from "@/lib/inventory/context";
+import { searchSuppliers, supplierOptions } from "@/lib/inventory/catalogue";
 import { handle, input, json } from "@/lib/inventory/http";
-import { parseSupplier } from "@/lib/inventory/validation";
-import { InventoryError } from "@/lib/inventory/errors";
+import { addSupplier, findSimilarSuppliers } from "@/lib/suppliers/service";
+import { parseNewSupplier } from "@/lib/suppliers/suppliers";
 
-export async function GET(request: Request) { return handle(async () => json(await searchSuppliers(await activeContext(), request))); }
+export async function GET(request: Request) { return handle(async () => {
+  const context = await activeContext("deliveries"), query = new URL(request.url).searchParams, similar = query.get("similar")?.trim();
+  if (query.get("list") === "all") return json(await supplierOptions(context));
+  return json(similar ? await findSimilarSuppliers(context, similar) : await searchSuppliers(context, request));
+}); }
 export async function POST(request: Request) { return handle(async () => {
-  const context = await activeContext(true);
-  const draft = parseSupplier(await input(request));
-  const supplier = await getDb().$transaction(async (tx) => {
-    const fresh = await locationContext(context.userId, context.locationId, tx);
-    if (!fresh.canRegisterStock) throw new InventoryError(403, "Stock registration access has changed.");
-    return createSupplier(tx, fresh, draft);
-  }, { isolationLevel: "Serializable" });
-  return json({ supplier }, 201);
+  const context = await activeContext("deliveries", true);
+  return json({ supplier: await addSupplier(context, parseNewSupplier(await input(request, 4000))) }, 201);
 }); }

@@ -1,4 +1,5 @@
 import "server-only";
+import { Temporal } from "@js-temporal/polyfill";
 import { Prisma } from "@/generated/prisma/client";
 import type { InventoryContext } from "@/lib/inventory/context";
 import { uuid } from "@/lib/inventory/validation";
@@ -9,6 +10,7 @@ import type { Lot } from "./fefo";
 import { OUTLOOK_MAX_AGE_DAYS, OUTLOOK_WINDOW_DAYS, stockOutlook, type StockNow } from "./outlook";
 import { outlookFilters, outlookRow, outlookSorts, selectOutlook, type OutlookFilter, type OutlookSort } from "./outlook-list";
 import { SURPLUS_HISTORY_DAYS, surplusAdvice } from "./surplus";
+import { batchAllergens } from "@/lib/allergens/batches";
 import { BUSY_FACTORS, forecastable, surplusItem, type BatchFacts, type SurplusView } from "./surplus-list";
 import { INGREDIENT_PAGE_SIZE } from "./ingredient-selection";
 import { buildCountPlan, type CountArea } from "./count-plan";
@@ -17,6 +19,9 @@ export function pageNumber(search: URLSearchParams) {
   const n = Number(search.get("page") ?? "1");
   if (!Number.isSafeInteger(n) || n < 1 || n > 10000) throw new InventoryError(422, "Choose a valid page.");
   return n;
+}
+function startOfToday(timeZone: string) {
+  return new Date(Temporal.Now.zonedDateTimeISO(timeZone).startOfDay().epochMilliseconds);
 }
 function range(search: URLSearchParams) {
   const from = search.get("from"), to = search.get("to");
@@ -42,7 +47,7 @@ export async function stockOptions(c: InventoryContext, search: URLSearchParams)
       tx.product.findMany({ where, select: { id: true, name: true, categoryId: true }, orderBy: [{ name: "asc" }, { id: "asc" }], take: INGREDIENT_PAGE_SIZE, skip: (page-1)*INGREDIENT_PAGE_SIZE }),
       tx.product.count({ where }), tx.product.count({ where: base }),
     ]);
-    return { products: products.map(p => ({ ...p, frequencyHours: frequency.get(p.id) ?? null, lastCheck: checked.get(p.id) ?? null })), categories, storage, total, page, summary: { all }, canWrite: fresh.canRegisterStock, canManage: fresh.canManage, locationId: fresh.locationId, timeZone: fresh.timeZone, asOf: asOf.toISOString() };
+    return { products: products.map(p => ({ ...p, frequencyHours: frequency.get(p.id) ?? null, lastCheck: checked.get(p.id) ?? null })), categories, storage, total, page, summary: { all }, canWrite: fresh.canRegisterStock, canManage: fresh.canManage, access: fresh.access, locationId: fresh.locationId, timeZone: fresh.timeZone, asOf: asOf.toISOString() };
   }, "read");
 }
 export async function balances(c: InventoryContext, search: URLSearchParams) {
@@ -57,17 +62,73 @@ export async function balances(c: InventoryContext, search: URLSearchParams) {
       where.AND = [...(Array.isArray(where.AND) ? where.AND : []), { OR: [{ trackingMode: "BULK", printedDeadlineAt: deadline }, { trackingMode: "PACKAGED", containers: { some: { effectiveDeadlineAt: deadline } } }] }];
     }
     const [items, total] = await Promise.all([tx.inventoryBatch.findMany({ where, include: { product: { select: { id: true, name: true, categoryId: true } }, storage: { select: { name: true } }, quarantineStorage: { select: { name: true } }, containers: { orderBy: { serial: "asc" } } }, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 25, skip: (page-1)*25 }), tx.inventoryBatch.count({ where })]);
+    if (fresh.access === "MANAGER") return { items, total, page };
+    // Staff record waste against a batch or container but never see amounts, so counts stay blind.
+    // Empty containers are left out: nothing can be used or wasted from them.
+    return { items: items.map(batch => ({ ...batch, bulkAvailableQuantity: null, bulkQuarantinedQuantity: null,
+      containers: batch.containers.filter(container => container.remainingQuantity.gt(0)).map(container => ({ ...container, remainingQuantity: null, initialQuantity: null })) })), total, page };
+  }, "read");
+}
+// Staff see only what they recorded since local midnight, without running balances.
+const ownMovementsSince = (c: InventoryContext) => c.access === "MANAGER" ? null : startOfToday(c.timeZone);
+const movementBatch = { select: { productId: true, internalCode: true, manufacturerBatchNumber: true, product: { select: { name: true } } } } as const;
+const MOVEMENT_PAGE_SIZE = 50;
+
+/**
+ * The ledger keeps one receipt entry per pack. Here a delivery is one line per batch and
+ * bucket, grouped before paging so a delivery never splits across pages. Every other
+ * movement stays its own line. `packs` is the number of entries behind the line.
+ */
+export async function movementHistory(c: InventoryContext, search: URLSearchParams) {
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const page = pageNumber(search), q = (search.get("q") ?? "").slice(0,150), type = search.get("type"), productId = search.get("productId"), { start, end } = range(search);
+    if (type && !movementTypes.includes(type as typeof movementTypes[number])) throw new InventoryError(422, "Choose a valid movement type.");
+    const since = ownMovementsSince(fresh);
+    const matches = (column: Prisma.Sql) => Prisma.sql`strpos(lower(${column}), lower(${q})) > 0`;
+    const lines = Prisma.sql`
+      SELECT min(m.id::text) AS id, count(*)::int AS packs, sum(m.quantity) AS quantity,
+        CASE WHEN bool_and(m.previous_stock_quantity IS NOT NULL) THEN min(m.previous_stock_quantity) END AS previous,
+        CASE WHEN bool_and(m.updated_stock_quantity IS NOT NULL) THEN max(m.updated_stock_quantity) END AS updated,
+        max(m.occurred_at) AS occurred, max(m.recorded_at) AS recorded, min(p.name) AS name
+      FROM stock_movements m
+      JOIN inventory_batches b ON b.id = m.batch_id AND b.organisation_id = m.organisation_id AND b.restaurant_location_id = m.restaurant_location_id
+      JOIN products p ON p.id = b.product_id AND p.organisation_id = b.organisation_id
+      WHERE m.organisation_id = ${fresh.organisationId}::uuid AND m.restaurant_location_id = ${fresh.locationId}::uuid
+        ${since ? Prisma.sql`AND m.recorded_by = ${fresh.userId} AND m.recorded_at >= ${since}` : Prisma.empty}
+        ${type ? Prisma.sql`AND m.transaction_type = ${type}::"StockTransactionType"` : Prisma.empty}
+        ${productId ? Prisma.sql`AND b.product_id = ${uuid(productId,"ingredient")}::uuid` : Prisma.empty}
+        ${start ? Prisma.sql`AND m.occurred_at >= ${start}` : Prisma.empty}
+        ${end ? Prisma.sql`AND m.occurred_at <= ${end}` : Prisma.empty}
+        ${q ? Prisma.sql`AND (${matches(Prisma.sql`m.reference_id`)} OR ${matches(Prisma.sql`m.reason`)} OR ${matches(Prisma.sql`p.name`)} OR ${matches(Prisma.sql`b.manufacturer_batch_number`)})` : Prisma.empty}
+      GROUP BY m.batch_id, m.to_bucket, CASE WHEN m.transaction_type = 'PURCHASE_RECEIPT' THEN NULL ELSE m.id END`;
+    const [{ total }] = await tx.$queryRaw<{ total: number }[]>(Prisma.sql`SELECT count(*)::int AS total FROM (${lines}) lines`);
+    const rows = await tx.$queryRaw<{ id: string; packs: number; quantity: Prisma.Decimal; previous: Prisma.Decimal | null; updated: Prisma.Decimal | null }[]>(Prisma.sql`
+      SELECT id, packs, quantity, previous, updated FROM (${lines}) lines
+      ORDER BY occurred DESC, recorded DESC, name, updated DESC NULLS LAST, id LIMIT ${MOVEMENT_PAGE_SIZE} OFFSET ${(page-1)*MOVEMENT_PAGE_SIZE}`);
+    const movements = new Map((await tx.stockMovement.findMany({ where: { ...scope(fresh), id: { in: rows.map(row => row.id) } }, include: { batch: movementBatch } })).map(movement => [movement.id, movement]));
+    const items = rows.map(row => {
+      const movement = movements.get(row.id)!;
+      return { ...movement, packs: row.packs, packQuantity: movement.quantity, quantity: row.quantity,
+        previousStockQuantity: since ? null : row.previous, updatedStockQuantity: since ? null : row.updated };
+    });
     return { items, total, page };
   }, "read");
 }
-export async function movementHistory(c: InventoryContext, search: URLSearchParams) {
-  return stockTransaction(c,c.locationId,async (tx,fresh) => {
-    const page=pageNumber(search), q=(search.get("q")??"").slice(0,150), type=search.get("type"), productId=search.get("productId"), {start,end}=range(search);
-    if(type && !movementTypes.includes(type as typeof movementTypes[number])) throw new InventoryError(422,"Choose a valid movement type.");
-    const where: Prisma.StockMovementWhereInput={...scope(fresh), ...(type?{transactionType:type as typeof movementTypes[number]}:{}), ...(productId?{batch:{productId:uuid(productId,"ingredient")}}:{}), ...(start||end?{occurredAt:{gte:start,lte:end}}:{}), ...(q?{OR:[{referenceId:{contains:q,mode:"insensitive"}},{reason:{contains:q,mode:"insensitive"}},{batch:{product:{name:{contains:q,mode:"insensitive"}}}},{batch:{manufacturerBatchNumber:{contains:q,mode:"insensitive"}}}]}:{})};
-    const [items,total]=await Promise.all([tx.stockMovement.findMany({where,include:{batch:{select:{productId:true,internalCode:true,manufacturerBatchNumber:true,product:{select:{name:true}}}}},orderBy:[{occurredAt:"desc"},{id:"desc"}],skip:(page-1)*50,take:50}),tx.stockMovement.count({where})]);
-    return {items,total,page};
-  },"read");
+
+/** The individual pack entries behind one delivery line, in the order they were added. */
+export async function movementPacks(c: InventoryContext, movementId: string, search: URLSearchParams) {
+  return stockTransaction(c, c.locationId, async (tx, fresh) => {
+    const page = pageNumber(search), since = ownMovementsSince(fresh);
+    const visible: Prisma.StockMovementWhereInput = { ...scope(fresh), transactionType: "PURCHASE_RECEIPT", ...(since ? { recordedBy: fresh.userId, recordedAt: { gte: since } } : {}) };
+    const line = await tx.stockMovement.findFirst({ where: { ...visible, id: uuid(movementId, "movement") }, select: { batchId: true, toBucket: true } });
+    if (!line) throw new InventoryError(404, "Delivery not found.");
+    const where = { ...visible, batchId: line.batchId, toBucket: line.toBucket };
+    const [items, total] = await Promise.all([
+      tx.stockMovement.findMany({ where, select: { id: true, quantity: true, unit: true, previousStockQuantity: true, updatedStockQuantity: true, container: { select: { serial: true } } }, orderBy: [{ previousStockQuantity: { sort: "asc", nulls: "last" } }, { id: "asc" }], skip: (page-1)*MOVEMENT_PAGE_SIZE, take: MOVEMENT_PAGE_SIZE }),
+      tx.stockMovement.count({ where }),
+    ]);
+    return { items: since ? items.map(item => ({ ...item, previousStockQuantity: null, updatedStockQuantity: null })) : items, total, page };
+  }, "read");
 }
 export async function reconciliationHistory(c: InventoryContext, search: URLSearchParams) {
   return stockTransaction(c,c.locationId,async(tx,fresh)=>{
@@ -284,6 +345,7 @@ export async function surplusList(c: InventoryContext): Promise<SurplusView> {
       }),
       tx.inventoryContainer.groupBy({ by: ["batchId"], where: { ...s, batch: { internalCode: { in: codes } }, state: "SEALED", disposition: "ACCEPTED", remainingQuantity: { gt: 0 } }, _sum: { remainingQuantity: true } }),
     ]) : [[], [], []];
+    const allergens = await batchAllergens(tx, s, batches.map(batch => batch.id));
     const histories = Map.groupBy(checks, check => `${check.productId}/${check.unit}`), records = new Map(batches.map(batch => [batch.internalCode, batch]));
     const unopened = new Map(sealed.map(row => [row.batchId, row._sum.remainingQuantity]));
     const facts = (code: string, at: string): BatchFacts | undefined => {
@@ -291,7 +353,7 @@ export async function surplusList(c: InventoryContext): Promise<SurplusView> {
       if (!batch) return undefined;
       const { expiryAction: plan, totalPurchaseCost: cost } = batch;
       return {
-        id: batch.id, plan: plan && { ...plan, quantity: plan.quantity.toFixed() },
+        id: batch.id, allergens: allergens.get(batch.id)?.status ?? "UNCHECKED", plan: plan && { ...plan, quantity: plan.quantity.toFixed() },
         unitCost: cost !== null && batch.currency === fresh.currency && batch.receivedQuantity.gt(0) ? cost.div(batch.receivedQuantity).toFixed() : null,
         // Plans accept only unopened stock. Opened stock has its own, earlier deadline.
         eligible: batch.printedDeadlineAt?.getTime() !== Date.parse(at) ? "0" : batch.trackingMode === "BULK" ? batch.bulkAvailableQuantity.toFixed() : unopened.get(batch.id)?.toFixed() ?? "0",

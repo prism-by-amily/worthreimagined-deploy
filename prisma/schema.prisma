@@ -13,6 +13,19 @@ enum OrganisationRole {
   MEMBER
 }
 
+// What an organisation MEMBER may do at one restaurant. Owners and admins
+// manage every restaurant and never need a location role.
+enum LocationRole {
+  MANAGER
+  STAFF
+}
+
+enum TeamAction {
+  ADDED
+  ROLE_CHANGED
+  REMOVED
+}
+
 enum AccountKind {
   ORGANISATION
   RECIPIENT
@@ -31,9 +44,26 @@ model AccountProfile {
   recipientType RecipientType? @map("recipient_type")
   charityName String? @map("charity_name") @db.VarChar(150)
   charityNumber String? @map("charity_number") @db.VarChar(20)
+  // Set when a manager created this login with a temporary password.
+  passwordChangeRequired Boolean @default(false) @map("password_change_required")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("account_profiles")
+}
+
+// Who added, changed or removed restaurant access. Append-only (migration SQL).
+model TeamEvent {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String? @map("restaurant_location_id") @db.Uuid
+  actorUserId String @map("actor_user_id")
+  targetUserId String @map("target_user_id")
+  action TeamAction
+  role LocationRole?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organisationId, createdAt])
+  @@map("team_events")
 }
 
 model Organisation {
@@ -155,6 +185,9 @@ model RestaurantLocation {
   receipts StockReceipt[]
   reconciliations StockReconciliation[]
   checkPolicies IngredientCheckPolicy[]
+  allergenChecks ProductAllergenCheck[]
+  supplierReports SupplierChangeReport[]
+  expectedDeliveries ExpectedDelivery[]
 
   @@unique([id, organisationId])
   @@index([organisationId, archivedAt])
@@ -165,7 +198,9 @@ model LocationMembership {
   organisationId String @map("organisation_id") @db.Uuid
   restaurantLocationId String @map("restaurant_location_id") @db.Uuid
   userId String @map("user_id")
-  canRegisterStock Boolean @default(true) @map("can_register_stock")
+  role LocationRole @default(STAFF)
+  createdBy String? @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Cascade)
   membership Membership @relation(fields: [organisationId, userId], references: [organisationId, userId], onDelete: Cascade)
 
@@ -227,11 +262,63 @@ model Product {
   batches InventoryBatch[]
   observations ConsumptionObservation[]
   checkPolicies IngredientCheckPolicy[]
+  allergenChecks ProductAllergenCheck[]
 
   @@unique([id, organisationId])
   @@unique([organisationId, barcode])
   @@index([organisationId, normalisedName])
   @@map("products")
+}
+
+enum AllergenCheckStatus {
+  VERIFIED
+  ON_HOLD
+}
+
+/// What a product's label says about allergens. Append-only; the highest revision is current.
+model ProductAllergenCheck {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  revision Int
+  detailsRevision Int @map("details_revision")
+  status AllergenCheckStatus
+  contains String[]
+  mayContain String[] @map("may_contain")
+  details String? @db.VarChar(500)
+  evidence String @db.VarChar(1000)
+  requestKey String @map("request_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.Char(64)
+  recordedBy String @map("recorded_by")
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  product Product @relation(fields: [productId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Restrict, map: "product_allergen_checks_location_fkey")
+  batches BatchAllergenCheck[]
+  supplierReports SupplierChangeReportProduct[]
+
+  @@unique([id, productId, organisationId])
+  @@unique([productId, revision])
+  @@unique([organisationId, requestKey])
+  @@map("product_allergen_checks")
+}
+
+/// Which check a batch's own label matches. Append-only; the latest row counts while its details revision is the product's.
+model BatchAllergenCheck {
+  id BigInt @id @default(autoincrement())
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  checkId String? @map("check_id") @db.Uuid
+  detailsRevision Int @map("details_revision")
+  recordedBy String @map("recorded_by")
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  batch InventoryBatch @relation(fields: [batchId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict, map: "batch_allergen_checks_batch_fkey")
+  check ProductAllergenCheck? @relation(fields: [checkId, productId, organisationId], references: [id, productId, organisationId], onDelete: Restrict, map: "batch_allergen_checks_check_fkey")
+
+  @@index([batchId, id(sort: Desc)])
+  @@map("batch_allergen_checks")
 }
 
 model Supplier {
@@ -244,12 +331,82 @@ model Supplier {
   phone String? @db.VarChar(40)
   createdBy String @map("created_by")
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  revision Int @default(1)
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
   receipts StockReceipt[]
+  changeReports SupplierChangeReport[]
+  expectedDeliveries ExpectedDelivery[]
 
   @@unique([id, organisationId])
   @@index([organisationId, normalisedName])
   @@map("suppliers")
+}
+
+enum ExpectedDeliveryStatus {
+  EXPECTED
+  ARRIVED
+  CANCELLED
+}
+
+/// A delivery a manager is expecting. It never changes stock: it closes when that delivery is registered, or when a manager closes it.
+model ExpectedDelivery {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  supplierId String @map("supplier_id") @db.Uuid
+  expectedAt DateTime @map("expected_at") @db.Timestamptz(3)
+  status ExpectedDeliveryStatus @default(EXPECTED)
+  /// The delivery that arrived. Empty when a manager marked it as arrived without one.
+  receiptId String? @map("receipt_id") @db.Uuid
+  revision Int @default(1)
+  requestKey String @map("request_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.Char(64)
+  createdBy String @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedBy String @map("updated_by")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  supplier Supplier @relation(fields: [supplierId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Restrict, map: "expected_deliveries_location_fkey")
+  receipt StockReceipt? @relation(fields: [receiptId, organisationId, restaurantLocationId], references: [id, organisationId, restaurantLocationId], onDelete: Restrict, map: "expected_deliveries_receipt_fkey")
+
+  @@unique([receiptId, organisationId, restaurantLocationId], map: "expected_deliveries_receipt_key")
+  @@unique([organisationId, requestKey])
+  @@index([organisationId, restaurantLocationId, status, expectedAt], map: "expected_deliveries_open_idx")
+  @@index([organisationId, supplierId])
+  @@map("expected_deliveries")
+}
+
+/// What a supplier said has changed. Append-only; every product named was put on allergen hold.
+model SupplierChangeReport {
+  id String @id @default(uuid()) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  restaurantLocationId String @map("restaurant_location_id") @db.Uuid
+  supplierId String @map("supplier_id") @db.Uuid
+  details String @db.VarChar(800)
+  requestKey String @map("request_key") @db.Uuid
+  payloadHash String @map("payload_hash") @db.Char(64)
+  recordedBy String @map("recorded_by")
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  supplier Supplier @relation(fields: [supplierId, organisationId], references: [id, organisationId], onDelete: Restrict)
+  location RestaurantLocation @relation(fields: [restaurantLocationId, organisationId], references: [id, organisationId], onDelete: Restrict, map: "supplier_change_reports_location_fkey")
+  products SupplierChangeReportProduct[]
+
+  @@unique([id, organisationId])
+  @@unique([organisationId, requestKey])
+  @@index([organisationId, supplierId, recordedAt(sort: Desc)], map: "supplier_change_reports_supplier_idx")
+  @@map("supplier_change_reports")
+}
+
+model SupplierChangeReportProduct {
+  reportId String @map("report_id") @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
+  checkId String @map("check_id") @db.Uuid
+  report SupplierChangeReport @relation(fields: [reportId, organisationId], references: [id, organisationId], onDelete: Restrict, map: "supplier_change_report_products_report_fkey")
+  check ProductAllergenCheck @relation(fields: [checkId, productId, organisationId], references: [id, productId, organisationId], onDelete: Restrict, map: "supplier_change_report_products_check_fkey")
+
+  @@id([reportId, productId])
+  @@map("supplier_change_report_products")
 }
 
 model StorageLocation {
@@ -285,6 +442,7 @@ model StockReceipt {
   supplier Supplier @relation(fields: [supplierId, organisationId], references: [id, organisationId], onDelete: Restrict)
   batches InventoryBatch[]
   registration StockRegistrationRequest?
+  expected ExpectedDelivery?
 
   @@unique([id, organisationId, restaurantLocationId])
   @@index([organisationId, restaurantLocationId, receivedAt])
@@ -342,6 +500,7 @@ model InventoryBatch {
   expiryAction ExpiryActionPlan?
   stockRevision Int @default(0) @map("stock_revision")
   reconciliationItems StockReconciliationItem[]
+  allergenChecks BatchAllergenCheck[]
 
   @@unique([id, organisationId, restaurantLocationId], map: "batch_scope_key")
   @@unique([id, organisationId, restaurantLocationId, unit], map: "batch_scope_unit_key")

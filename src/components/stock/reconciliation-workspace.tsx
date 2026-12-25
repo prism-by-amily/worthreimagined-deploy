@@ -10,6 +10,7 @@ import { StockFrame } from "./shared";
 import { isIncrease } from "@/lib/stock/count-entry";
 import { StockCheck, type CheckAction, type Reasons } from "./stock-check";
 import { CheckFrequency, CheckHistory, OpenChecks, type HistoryStatus } from "./stock-check-list";
+import { CountTodaySkeleton } from "./stock-skeletons";
 import styles from "./stock.module.css";
 
 type Lists = { plan: CountPlan; open: CheckSummary[]; history: Paged<CheckSummary> };
@@ -73,8 +74,11 @@ export function ReconciliationWorkspace({ options: initial }: { options: Options
   const change = (action: CheckAction, counts: Record<string, string>, reasons: Reasons, notes: string) => perform(async () => {
     if (!check) return;
     const sendsCounts = action === "SAVE" || action === "SUBMIT";
+    // Approval keeps the submitted counts and only adds reasons for higher ones.
+    const explained = action === "APPROVE" ? check.items.filter(item => item.actualQuantity !== null && isIncrease(item.actualQuantity, item) && reasons[item.id]) : [];
     const values = { expectedLocationId: options.locationId, expectedRevision: check.revision, action, notes,
-      items: sendsCounts ? check.items.map(item => ({ id: item.id, actualQuantity: counts[item.id]?.trim() || null, ...(isIncrease(counts[item.id], item) && reasons[item.id] ? { increaseReason: reasons[item.id] } : {}) })) : [] };
+      items: sendsCounts ? check.items.map(item => ({ id: item.id, actualQuantity: counts[item.id]?.trim() || null, ...(isIncrease(counts[item.id], item) && reasons[item.id] ? { increaseReason: reasons[item.id] } : {}) }))
+        : explained.map(item => ({ id: item.id, actualQuantity: item.actualQuantity, increaseReason: reasons[item.id] })) };
     const key = requestKey(JSON.stringify({ id: check.id, ...values }));
     await api(`/api/stock/reconciliations/${check.id}`, { method: "POST", body: JSON.stringify({ ...values, requestKey: key }) });
     pending.current = null;
@@ -89,13 +93,15 @@ export function ReconciliationWorkspace({ options: initial }: { options: Options
     setNotice(frequencyHours === null ? "The app will choose how often to count it." : "Count frequency saved.");
   });
 
-  return <StockFrame active="/stock-reconciliation" title="Stock checks" description="Count what is physically there, then a manager approves the correction.">
+  const staff = options.access === "STAFF";
+  return <StockFrame staff={staff} active="/stock-reconciliation" title={staff ? "Count stock" : "Stock checks"} description={staff ? "Count what is physically there. A manager checks and approves it." : "Count what is physically there, then a manager approves the correction."}>
     {check
       // A saved revision is the new starting point for unsaved-change tracking.
       ? <StockCheck key={check.id} check={check} options={options} busy={busy} error={error} notice={notice} onChange={change} onClose={() => void close()} />
       : <>
         {error && <p className={styles.error} role="alert">{error}</p>}
         {notice && <p role="status" className={styles.notice}>{notice}</p>}
+        {!lists && !error && <CountTodaySkeleton />}
         {lists && <CountToday plan={lists.plan} timeZone={options.timeZone} canWrite={options.canWrite} busy={busy} onStart={areaId => void startArea(areaId)} />}
         <OpenChecks checks={lists?.open ?? []} options={options} busy={busy} onOpen={id => void perform(() => load(id))} />
         {options.canWrite && <IngredientPicker initial={options} busy={busy} onStart={ids => void create(ids)} />}

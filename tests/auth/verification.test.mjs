@@ -32,12 +32,12 @@ const endpoints = [
   "stock/movements", "stock/balances", "stock/options", "stock/reconciliations",
   "stock/reconciliations/[id]", "stock/consumption", "stock/usage", "stock/outlook", "stock/surplus", "stock/policies", "stock/count-plan",
   "organisations", "organisations/[id]", "active-location", "restaurant-locations",
-  "products", "suppliers", "storage-locations", "stock-registrations", "stock-imports",
+  "products", "suppliers", "suppliers/[id]", "suppliers/[id]/changes", "expected-deliveries", "expected-deliveries/[id]", "storage-locations", "stock-registrations", "stock-imports",
   "expiry-actions/[id]", "redistribution/candidates", "redistribution/offers",
   "redistribution/offers/[id]", "redistribution/offers/[id]/cancel", "redistribution/offers/[id]/restore",
   "inventory/containers/[id]", "inventory/batches/[id]", "inventory/overview",
-  "products/[id]/opening-rule", "restaurant-locations/[id]/members",
-  "account", "restaurant-locations/[id]/address",
+  "products/[id]/opening-rule", "products/[id]/allergens", "team", "team/[id]", "notifications",
+  "account", "account/password", "restaurant-locations/[id]/address",
 ];
 for (const endpoint of endpoints) {
   const route = await import(`../../src/app/api/${endpoint}/route.ts`);

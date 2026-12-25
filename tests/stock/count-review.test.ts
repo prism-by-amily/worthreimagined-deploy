@@ -3,8 +3,8 @@ import { describe, it } from "node:test";
 import { countTotals, expiryDay, groupCounts } from "@/lib/stock/count-review";
 import type { CountItem } from "@/lib/stock/views";
 
-const row = (id: string, name: string, expectedQuantity: string, extra: Partial<CountItem> = {}): CountItem => ({
-  id, batchId: id, containerId: null, container: null, bucket: "AVAILABLE", unit: "G", expectedQuantity, actualQuantity: null,
+const row = (id: string, name: string, expectedQuantity: string | null, extra: Partial<CountItem> = {}): CountItem => ({
+  id, batchId: id, containerId: null, container: null, bucket: "AVAILABLE", unit: "G", expectedQuantity, recordedEmpty: expectedQuantity === "0", actualQuantity: null,
   recordedWastage: "0", storageLocationId: null, effectiveDeadlineAt: null,
   batch: { productId: name, internalCode: id, manufacturerBatchNumber: null, storageLocationId: null, quarantineStorageLocationId: null, product: { name, categoryId: null } }, ...extra,
 });
@@ -32,7 +32,14 @@ describe("stock check review", () => {
   });
   it("does not report missing or invalid counts as unchanged", () => {
     const items = ["same", "lower", "higher", "missing", "invalid"].map(id => row(id, id, "5"));
-    assert.deepEqual(countTotals(items, { same: "5.0", lower: "0", higher: "6", invalid: "-1" }), { total: 5, counted: 3, same: 1, lower: 1, higher: 1 });
+    assert.deepEqual(countTotals(items, { same: "5.0", lower: "0", higher: "6", invalid: "-1" }), { total: 5, counted: 3, same: 1, lower: 1, higher: 1, blind: false });
+  });
+  it("totals a blind count without comparing it to recorded stock", () => {
+    const items = [row("a", "Rice", null), row("b", "Rice", null), row("c", "Rice", null)];
+    const [group] = groupCounts(items, { a: "100", b: "0", c: "25" });
+    assert.equal(group.recorded, null); assert.equal(group.left, "125"); assert.equal(group.difference, null);
+    assert.equal(group.lines.every(line => line.counted && line.difference === null), true);
+    assert.deepEqual(countTotals(items, { a: "100", b: "0" }), { total: 3, counted: 2, same: 0, lower: 0, higher: 0, blind: true });
   });
   it("shows the printed day rather than the midnight cutoff after it", () => {
     assert.equal(expiryDay("2026-12-19T00:00:00.000Z", "Europe/London"), "2026-12-18");

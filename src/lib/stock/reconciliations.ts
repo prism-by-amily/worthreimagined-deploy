@@ -28,9 +28,12 @@ export async function getReconciliation(c: InventoryContext, id: string) {
     const containers = await tx.inventoryContainer.findMany({ where: { ...scope(fresh), id: { in: result.items.flatMap(item => item.containerId ? [item.containerId] : []) } }, select: { id: true, storageLocationId: true, serial: true, initialQuantity: true } });
     const reasons = countReasons(result.events);
     const byContainer = new Map(containers.map(container => [container.id, container]));
+    // Staff count blind: they never see recorded amounts or waste totals, only which rows are recorded as empty.
+    const blind = fresh.access !== "MANAGER";
     return { ...result, items: result.items.map(item => {
       const container = item.containerId ? byContainer.get(item.containerId) : null;
-      return { ...item, increaseReason: reasons.get(item.id) ?? null, container: container ? { serial: container.serial, initialQuantity: container.initialQuantity.toFixed() } : null, storageLocationId: item.containerId ? container?.storageLocationId ?? null : item.bucket === "AVAILABLE" ? item.batch.storageLocationId : item.batch.quarantineStorageLocationId, recordedWastage: waste.find(row => row.batchId === item.batchId && row.containerId === item.containerId && row.fromBucket === item.bucket)?._sum.quantity?.toFixed() ?? "0" };
+      const recordedWastage = waste.find(row => row.batchId === item.batchId && row.containerId === item.containerId && row.fromBucket === item.bucket)?._sum.quantity?.toFixed() ?? "0";
+      return { ...item, expectedQuantity: blind ? null : item.expectedQuantity, recordedEmpty: item.expectedQuantity.isZero(), increaseReason: reasons.get(item.id) ?? null, container: container ? { serial: container.serial, initialQuantity: container.initialQuantity.toFixed() } : null, storageLocationId: item.containerId ? container?.storageLocationId ?? null : item.bucket === "AVAILABLE" ? item.batch.storageLocationId : item.batch.quarantineStorageLocationId, recordedWastage: blind ? null : recordedWastage };
     }) };
   }, "read");
 }
@@ -93,10 +96,10 @@ export async function changeReconciliation(c: InventoryContext, id: string, inpu
     if (!check) throw new InventoryError(404, "Stock check not found.");
     if (check.revision !== input.expectedRevision) throw new InventoryError(409, "This stock check changed. Reload before saving.");
     if (["APPROVED", "CANCELLED"].includes(check.status)) throw new InventoryError(409, "Closed stock checks cannot be edited. Start a new stock check.");
-    if (input.action === "APPROVE" && !fresh.canManage) throw new InventoryError(403, "Only an owner or admin can approve stock checks.");
+    if (input.action === "APPROVE" && !fresh.canManage) throw new InventoryError(403, "Only a manager can approve stock checks.");
     if (input.action === "APPROVE" && check.status !== "SUBMITTED") throw new InventoryError(409, "Submit completed counts before approval.");
     if (["SAVE", "SUBMIT"].includes(input.action) && check.status !== "DRAFT") throw new InventoryError(409, "Submitted counts cannot be edited. Cancel and start a new check.");
-    if (["APPROVE", "CANCEL"].includes(input.action) && input.items.length) throw new InventoryError(422, "Approval and cancellation cannot change counts.");
+    if (input.action === "CANCEL" && input.items.length) throw new InventoryError(422, "Cancellation cannot change counts.");
     const now = new Date();
     if (input.action !== "CANCEL") {
       const batches = await loadBatches(tx, fresh, check.productIds);
@@ -107,6 +110,11 @@ export async function changeReconciliation(c: InventoryContext, id: string, inpu
         const item = check.items.find(row => row.id === entry.id);
         if (!item) throw new InventoryError(422, "A count does not belong to this stock check.");
         const value = entry.actualQuantity === null ? null : stockQuantity(entry.actualQuantity, item.unit);
+        // Approval only adds reasons for higher counts; the submitted counts stand.
+        if (input.action === "APPROVE") {
+          if (!value || !item.actualQuantity || !value.eq(item.actualQuantity)) throw new InventoryError(422, "Approval cannot change counts. Cancel and start a new check to recount.");
+          continue;
+        }
         const batch = batches.find(row => row.id === item.batchId)!;
         if (item.containerId && value && value.gt(batch.containers.find(row => row.id === item.containerId)!.initialQuantity)) throw new InventoryError(422, "A container count cannot exceed its original capacity.");
         item.actualQuantity = value;
@@ -114,9 +122,14 @@ export async function changeReconciliation(c: InventoryContext, id: string, inpu
       }
       if (input.action !== "SAVE" && check.items.some(row => row.actualQuantity === null)) throw new InventoryError(422, "Every batch, stock bucket and container needs a physical count, including zero balances.");
       const reasons = countReasons(check.events);
-      for (const entry of input.items) reasons.set(entry.id, entry.increaseReason ?? null);
-      const unexplained = input.action === "SUBMIT" && check.items.find(row => row.actualQuantity!.gt(row.expectedQuantity) && !reasons.get(row.id));
-      if (unexplained) throw new InventoryError(422, `${unexplained.batch.product.name} is counted as more than recorded. Check the amount, or say why it is higher. Register deliveries in Add stock.`);
+      // A manager approving adds reasons; leaving one out keeps any reason already given.
+      for (const entry of input.items) if (input.action !== "APPROVE" || entry.increaseReason) reasons.set(entry.id, entry.increaseReason ?? null);
+      // Staff count blind, so a manager explains higher counts when approving instead.
+      const explainNow = input.action === "APPROVE" || input.action === "SUBMIT" && fresh.canManage;
+      const unexplained = explainNow && check.items.find(row => row.actualQuantity!.gt(row.expectedQuantity) && !reasons.get(row.id));
+      if (unexplained) throw new InventoryError(422, input.action === "APPROVE"
+        ? `${unexplained.batch.product.name} is counted as more than recorded. Say why it is higher before approving, or cancel the check and recount.`
+        : `${unexplained.batch.product.name} is counted as more than recorded. Check the amount, or say why it is higher. Register deliveries in Add stock.`);
       if (input.action === "APPROVE") {
         for (const item of check.items) {
           const batch = batches.find(row => row.id === item.batchId)!;

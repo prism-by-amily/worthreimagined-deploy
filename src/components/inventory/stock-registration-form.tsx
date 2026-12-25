@@ -8,7 +8,7 @@ import { PrismLoader } from "@/components/prism-loader";
 import { localNow, localReceivedAt } from "@/lib/inventory/deadlines";
 import { InventoryError } from "@/lib/inventory/errors";
 import { parseRegistration } from "@/lib/inventory/validation";
-import type { BatchInput, LocationOption, ProductDraft, ReferenceOrDraft, RegistrationInput, RegistrationResult, StorageOption, SupplierDraft } from "@/lib/inventory/types";
+import type { BatchInput, DeliveryAllergens, LocationOption, ProductDraft, ProductOption, ReferenceOrDraft, RegistrationInput, RegistrationResult, StorageOption, SupplierDraft } from "@/lib/inventory/types";
 import { ProductPicker } from "./product-picker";
 import { SupplierPicker } from "./supplier-picker";
 import { StockSummary } from "./stock-summary";
@@ -16,6 +16,8 @@ import { StockRegisteredToast } from "./stock-registered-toast";
 import { validateStockFields } from "./client-validation";
 import { StorageSetup } from "./location-setup";
 import { inventoryRequest, InventoryRequestError, messageFor } from "./client-api";
+import { ExpectedChoice, useExpectedChoice } from "@/components/suppliers/expected-choice";
+import { AllergenLine } from "@/components/allergens/allergen-line";
 import styles from "./stock-form.module.css";
 
 type BatchDraft = {
@@ -23,15 +25,15 @@ type BatchDraft = {
   manufacturerBatchNumber: string; missingBatchReason: string; quality: BatchInput["quantityQuality"];
   received: string; accepted: string; rejected: string; quarantined: string; decision: "ACCEPTED" | "REJECTED" | "QUARANTINED" | "PARTIAL";
   dateType: BatchInput["dateType"]; expiryDate: string; missingDateReason: string; storageId: string; quarantineStorageId: string;
-  packaging: BatchInput["packagingCondition"]; temperature: string; reason: string; review: string;
+  packaging: BatchInput["packagingCondition"]; temperature: string; reason: string; review: string; sameLabel: boolean;
   costKnown: boolean; costBasis: "PER_CONTAINER" | "PER_UNIT" | "TOTAL_BATCH"; price: string;
 };
 
 function newBatch(key: string, defaults?: ProductDraft | null): BatchDraft {
-  return { key, trackingMode: defaults?.trackingMode ?? "PACKAGED", unit: defaults?.unit ?? "EACH", quantityPerContainer: defaults?.quantityPerContainer ?? "", manufacturerBatchNumber: "", missingBatchReason: "", quality: "VERIFIED", received: "", accepted: "", rejected: "0", quarantined: "0", decision: "ACCEPTED", dateType: "UNKNOWN", expiryDate: "", missingDateReason: "", storageId: "", quarantineStorageId: "", packaging: "UNKNOWN", temperature: "", reason: "", review: "", costKnown: false, costBasis: defaults?.trackingMode === "BULK" ? "PER_UNIT" : "PER_CONTAINER", price: "" };
+  return { key, trackingMode: defaults?.trackingMode ?? "PACKAGED", unit: defaults?.unit ?? "EACH", quantityPerContainer: defaults?.quantityPerContainer ?? "", manufacturerBatchNumber: "", missingBatchReason: "", quality: "VERIFIED", received: "", accepted: "", rejected: "0", quarantined: "0", decision: "ACCEPTED", dateType: "UNKNOWN", expiryDate: "", missingDateReason: "", storageId: "", quarantineStorageId: "", packaging: "UNKNOWN", temperature: "", reason: "", review: "", sameLabel: false, costKnown: false, costBasis: defaults?.trackingMode === "BULK" ? "PER_UNIT" : "PER_CONTAINER", price: "" };
 }
 
-function toBatch(row: BatchDraft, product: ReferenceOrDraft<ProductDraft> | null): BatchInput {
+function toBatch(row: BatchDraft, product: ReferenceOrDraft<ProductDraft> | null, allergens: DeliveryAllergens | null): BatchInput {
   const packaged = row.trackingMode === "PACKAGED";
   return { product: product ?? { id: "" }, trackingMode: row.trackingMode, unit: row.unit, quantityPerContainer: packaged ? row.quantityPerContainer : null,
     manufacturerBatchNumber: row.manufacturerBatchNumber || null, missingBatchReason: row.missingBatchReason || null, quantityQuality: row.quality,
@@ -40,6 +42,7 @@ function toBatch(row: BatchDraft, product: ReferenceOrDraft<ProductDraft> | null
     dateType: row.dateType, printedExpiryDate: row.expiryDate || null, missingDateReason: row.missingDateReason || null,
     storageLocationId: row.storageId || null, quarantineStorageLocationId: row.quarantineStorageId || null, packagingCondition: row.packaging,
     deliveryTemperature: row.temperature || null, dispositionReason: row.reason || null, qualityReviewNote: row.review || null,
+    allergenCheckId: row.sameLabel && allergens?.status === "VERIFIED" ? allergens.checkId : null,
     cost: row.costKnown ? { basis: row.costBasis, amount: row.price, currency: "GBP" } : null,
   };
 }
@@ -48,10 +51,19 @@ function Field({ label, children, wide = false }: { label: string; children: Rea
   return <label className={`${styles.field}${wide ? ` ${styles.wide}` : ""}`}>{label}{children}</label>;
 }
 
+/** The label of every delivery is compared with what is recorded, because recipes change. Leaving it blank is always allowed. */
+function LabelCheck({ allergens, checked, onChange }: { allergens: DeliveryAllergens | null; checked: boolean; onChange: (checked: boolean) => void }) {
+  if (allergens?.status !== "VERIFIED") return <p className={`${styles.notice} ${styles.wide}`}>{allergens ? <><strong>Allergens are on hold:</strong> {allergens.reason}<br />You can still register this delivery. Tell a manager if you have the new label.</> : "Nobody has checked this product’s allergens yet. You can still register it, and a manager can check the label afterwards."}</p>;
+  return <div className={`${styles.notice} ${styles.wide}`}><p>Recorded allergens: <AllergenLine label={allergens.label} /></p>
+    <div className={styles.inline}><label><input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />I read this batch’s label and it says the same</label></div>
+    <p className={styles.hint}>Leave it blank if the label is different or you haven’t read it. A manager can check it later.</p></div>;
+}
+
 export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, onViewInventory }: { location: LocationOption; onDirtyChange: (dirty: boolean) => void; onBusyChange: (busy: boolean) => void; onViewInventory?: () => void }) {
   const router = useRouter();
   const errorId = useId();
   const [product, setProduct] = useState<ReferenceOrDraft<ProductDraft> | null>(null);
+  const [allergens, setAllergens] = useState<DeliveryAllergens | null>(null);
   const [supplier, setSupplier] = useState<ReferenceOrDraft<SupplierDraft> | null>(null);
   const [rows, setRows] = useState<BatchDraft[]>(() => [newBatch("batch-0")]);
   const [receivedAt, setReceivedAt] = useState("");
@@ -71,6 +83,7 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
   const submittedPayload = useRef<RegistrationInput | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const locked = status === "pending" || status === "uncertain";
+  const expected = useExpectedChoice(location, supplier && "id" in supplier ? supplier.id : null, receivedAt);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -96,7 +109,13 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
   function updateDecision(row: BatchDraft, decision: BatchDraft["decision"]) {
     update(row.key, { decision, ...(decision === "ACCEPTED" ? { accepted: row.received, rejected: "0", quarantined: "0" } : decision === "REJECTED" ? { accepted: "0", rejected: row.received, quarantined: "0" } : decision === "QUARANTINED" ? { accepted: "0", rejected: "0", quarantined: row.received } : {}) });
   }
-  function applyProductDefaults(value: ProductDraft) {
+  // A tick means "the same as these allergens", so another product starts without one.
+  function chooseAllergens(value: DeliveryAllergens | null) {
+    setAllergens(value);
+    setRows((current) => current.some((row) => row.sameLabel) ? current.map((row) => ({ ...row, sameLabel: false })) : current);
+  }
+  function applyProductDefaults(value: ProductDraft & Pick<ProductOption, "allergenCheck">) {
+    chooseAllergens(value.allergenCheck ?? null);
     setTemperatureRequired(value.temperatureCheckRequired || value.storageType !== "AMBIENT");
     const previous = defaults.current;
     defaults.current = value;
@@ -138,7 +157,7 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
         }
         if (!product || !supplier) throw new Error("Select or register both a product and a supplier.");
         if (rows.some((row) => !row.received.trim() || !row.accepted.trim())) throw new Error("Complete the received and accepted quantity for every batch.");
-        payload = parseRegistration({ expectedLocationId: location.id, supplier, receivedAt: localReceivedAt(receivedAt, location.timeZone), invoiceReference: invoice || null, notes: notes || null, batches: rows.map((row) => toBatch(row, product)) });
+        payload = parseRegistration({ expectedLocationId: location.id, supplier, receivedAt: localReceivedAt(receivedAt, location.timeZone), invoiceReference: invoice || null, notes: notes || null, batches: rows.map((row) => toBatch(row, product, allergens)), expectedDeliveryId: expected.value || null });
       }
       if (!key.current) key.current = crypto.randomUUID();
     } catch (cause) { showError(messageFor(cause), cause instanceof InventoryError ? cause.fields : {}); return; }
@@ -149,19 +168,19 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
       setResult(registered); setStatus("success"); onDirtyChange(false); router.refresh();
     } catch (cause) {
       showError(messageFor(cause));
-      if (cause instanceof InventoryRequestError && cause.status < 500) { setFieldErrors(cause.fields); setStatus("idle"); submittedPayload.current = null; }
+      if (cause instanceof InventoryRequestError && cause.status < 500) { setFieldErrors(cause.fields); setStatus("idle"); submittedPayload.current = null; expected.reload(); }
       else setStatus("uncertain");
     }
   }
 
   function reset() {
-    setProduct(null); setSupplier(null); setRows([newBatch("batch-0")]); defaults.current = null; nextRow.current = 1;
+    setProduct(null); setSupplier(null); expected.clear(); expected.reload(); setRows([newBatch("batch-0")]); defaults.current = null; nextRow.current = 1;
     setReceivedAt(""); setInvoice(""); setNotes(""); setResult(null); setError(""); setStatus("idle"); setFieldErrors({}); setValidationAttempted(false); setTemperatureRequired(false); key.current = null; submittedPayload.current = null; onDirtyChange(false);
   }
 
   if (result) return <div className={styles.body}><StockRegisteredToast key={result.receiptId} /><div className={styles.success}><h3>Stock registered</h3><p>{result.replayed ? "The original registration was confirmed. No duplicate stock was created." : "The delivery has been saved."}</p><p>{result.containerCount} independently tracked container(s).</p><ul>{result.batchCodes.map((code) => <li key={code}>{code}</li>)}</ul><p className={styles.hint}>Receipt {result.receiptId}</p></div><div className={`${styles.actions} ${styles.tools}`}><Button asChild><Link href="/inventory" onClick={onViewInventory}>View inventory</Link></Button><Button type="button" variant="outline" onClick={reset}>Register another delivery</Button></div></div>;
 
-  const preview = rows.map((row) => toBatch(row, product));
+  const preview = rows.map((row) => toBatch(row, product, allergens));
   const quantityInput = (row: BatchDraft, property: "received" | "accepted" | "rejected" | "quarantined", label: string) => <Field label={label}><input type="number" min={property === "received" ? row.trackingMode === "PACKAGED" ? "1" : "0.000001" : "0"} step={row.trackingMode === "PACKAGED" ? "1" : "0.000001"} required value={row[property]} onChange={(event) => property === "received" ? updateReceived(row, event.target.value) : update(row.key, { [property]: event.target.value })} /></Field>;
 
   return <form className={styles.form} noValidate onSubmit={submit} data-validation-attempted={validationAttempted} aria-busy={status === "pending"} onChange={(event) => {
@@ -173,7 +192,7 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
   }}>
     <div className={styles.body}>
       <fieldset className={styles.fieldset} disabled={locked}>
-        <section className={styles.section} aria-labelledby="stock-product-heading"><h3 id="stock-product-heading">Product details</h3><ProductPicker value={product} onChange={(value) => { setProduct(value); dirty(); }} onDefaults={applyProductDefaults} canManage={location.canManage} disabled={locked} acceptingStock={rows.some((row) => Number(row.accepted) > 0)} selectionError={validationAttempted && !product ? "Select a product or register a new product." : undefined} /></section>
+        <section className={styles.section} aria-labelledby="stock-product-heading"><h3 id="stock-product-heading">Product details</h3><ProductPicker value={product} onChange={(value) => { setProduct(value); chooseAllergens(null); dirty(); }} onDefaults={applyProductDefaults} canManage={location.canManage} disabled={locked} acceptingStock={rows.some((row) => Number(row.accepted) > 0)} selectionError={validationAttempted && !product ? "Select a product or register a new product." : undefined} /></section>
         <section className={styles.section} aria-labelledby="stock-batches-heading"><h3 id="stock-batches-heading">Batch information and dates</h3><p className={styles.hint}>Use separate batches for different manufacturer lot numbers or printed dates.</p>
           {rows.map((row, index) => <div className={styles.batch} key={row.key} data-batch-label={`Batch ${index + 1}`}><div className={styles.rowHeading}><h4>Batch {index + 1}</h4>{rows.length > 1 && <Button type="button" variant="outline" onClick={() => { dirty(); setRows((current) => current.filter((item) => item.key !== row.key)); }}>Remove batch {index + 1}</Button>}</div>
             <div className={styles.grid}>
@@ -197,11 +216,13 @@ export function StockRegistrationForm({ location, onDirtyChange, onBusyChange, o
           <Field label={`Received date and time (${location.timeZone})`}><input type="datetime-local" required value={receivedAt} onChange={(event) => { setReceivedAt(event.target.value); dirty(); }} /><span className={styles.hint}>Times are interpreted in the restaurant timezone.</span></Field>
           <div className={styles.inline}><Button type="button" variant="outline" onClick={() => { setReceivedAt(localNow(location.timeZone)); dirty(); }}>Use current time</Button></div>
           <SupplierPicker value={supplier} onChange={(value) => { setSupplier(value); dirty(); }} disabled={locked} selectionError={validationAttempted && !supplier ? "Select a supplier or enter a new supplier’s details." : undefined} />
+          <ExpectedChoice choice={expected} supplierChosen={Boolean(supplier && "id" in supplier)} onChange={dirty} />
         </div>
           {storageError && <p className={styles.error} role="alert">{storageError}</p>}
           {!storage.length && <p className={`${styles.notice} ${styles.tools}`}>Storage is optional. You can register stock without assigning a storage location.</p>}
           {location.canManage && <StorageSetup disabled={locked} onCreated={(item) => { setStorage((current) => [...current, item].sort((a, b) => a.name.localeCompare(b.name))); setStorageError(""); }} />}
           {rows.map((row, index) => <div className={styles.batch} key={row.key} data-batch-label={`Batch ${index + 1}`}><div className={styles.rowHeading}><h4>Batch {index + 1} checks</h4></div><div className={styles.grid}>
+            {product && <LabelCheck allergens={allergens} checked={row.sameLabel} onChange={(sameLabel) => update(row.key, { sameLabel })} />}
             <Field label="Accepted-stock storage (optional)"><select value={row.storageId} onChange={(event) => update(row.key, { storageId: event.target.value })}><option value="">Not assigned</option>{storage.filter((item) => !item.quarantine).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.type.toLowerCase()}</option>)}</select></Field>
             <Field label="Quarantine storage (optional)"><select value={row.quarantineStorageId} onChange={(event) => update(row.key, { quarantineStorageId: event.target.value })}><option value="">Not assigned</option>{storage.filter((item) => item.quarantine).map((item) => <option key={item.id} value={item.id}>{item.name} · {item.type.toLowerCase()}</option>)}</select></Field>
             <Field label="Packaging condition"><select required={Number(row.accepted) > 0} value={row.packaging === "UNKNOWN" ? "" : row.packaging} onChange={(event) => update(row.key, { packaging: event.target.value as BatchDraft["packaging"] || "UNKNOWN" })}><option value="">Needs checking</option><option value="INTACT">Intact</option><option value="DAMAGED">Damaged</option><option value="OPENED">Opened / seal broken</option></select></Field>
