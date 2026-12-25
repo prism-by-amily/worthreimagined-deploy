@@ -8,6 +8,7 @@ import { collectionWindow } from "@/lib/redistribution/offers";
 import { listPublicOffers } from "@/lib/redistribution/public";
 import { mapsHref, offerAmount, offerDate, offerPrice, publicOfferHref, publicOfferSearch } from "@/lib/redistribution/public-offers";
 import { AllergenLine } from "@/components/allergens/allergen-line";
+import { RescueRush } from "@/components/offers/rescue-rush";
 import styles from "@/components/offers/offers.module.css";
 
 export const metadata: Metadata = { title: "Available food" };
@@ -34,7 +35,7 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
     <p className={styles.notice} role="note">Offers aren’t reserved. Go during the collection window; the food may already have been collected when you arrive. Check the date and allergens before you eat anything.</p>
 
     {listing.items.length === 0
-      ? <section className={styles.empty}><h2>{filtered ? "No food matches your search" : "No food on offer right now"}</h2><p>{filtered ? <>Try another search, or <Link href="/offers">see everything</Link>.</> : "Restaurants add offers when they have surplus. Check back later today."}</p></section>
+      ? <section className={styles.empty}><h2>{filtered ? "No food matches your search" : "There’s nothing to see right now"}</h2><p>{filtered ? <>Try another search, or <Link href="/offers">see everything</Link>.</> : "No restaurant has food on offer, so check back later today. Would you like to play a game while you wait?"}</p></section>
       : <ul className={styles.list} role="list" aria-label={`${listing.total} ${listing.total === 1 ? "offer" : "offers"}`}>
         {listing.items.map((offer) => {
           const window = collectionWindow(offer.collectionStart, offer.collectionEnd, offer.restaurant.timeZone);
@@ -62,5 +63,8 @@ export default async function OffersPage({ searchParams }: { searchParams: Promi
       <span>Page {search.page} of {listing.pages}</span>
       {search.page < listing.pages ? <Link href={publicOfferHref(search, { page: search.page + 1 })}>Next</Link> : <span />}
     </nav>}
+
+    {/* Real food comes first, and a search is never interrupted. */}
+    {!filtered && <RescueRush />}
   </>;
 }

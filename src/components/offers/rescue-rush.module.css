@@ -1,0 +1,149 @@
+/* Rescue Rush: food packs in front of a tiled wall, and three tubs on the worktop.
+   Every solid shape is CSS 3D. Two variables, --tilt-x and --tilt-y, follow the pointer. */
+.game{--pack-w:184px;--pack-h:236px;--wall:#163d31;--worktop:#d5e4da;position:relative;margin-top:1.4rem;overflow:hidden;scroll-margin-top:84px;border-radius:26px;color:#fff;
+  background:linear-gradient(#ffffff0d 1px,transparent 1px) 0 0/46px 46px,linear-gradient(90deg,#ffffff0d 1px,transparent 1px) 50% 0/46px 46px,radial-gradient(90% 70% at 50% 22%,#2b6451,transparent),var(--wall)}
+.game:focus{outline:none}
+.game h2{font-size:clamp(1.7rem,4vw,2.3rem);font-weight:750;letter-spacing:-.03em;line-height:1.1}
+
+/* Start */
+.intro{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;gap:1rem;padding:clamp(1.4rem,4vw,3rem) clamp(1.2rem,4vw,3.2rem) 1rem}
+.intro>div>p{max-width:44ch;margin-top:.8rem;color:#d9e8df;line-height:1.6}
+.intro .best{color:#fff;font-weight:650}
+.modes{display:flex;flex-wrap:wrap;gap:.9rem;margin-top:1.6rem}
+.modes button,.key{border:0;border-radius:14px;background:#fff;color:#163d31;box-shadow:0 6px 0 #a9c6b6,0 14px 22px -8px #00000073;font:inherit;font-weight:750;transition:transform .09s,box-shadow .09s}
+.modes button{display:grid;min-width:136px;min-height:56px;padding:.55rem 1.3rem;text-align:left;line-height:1.25;cursor:pointer}
+.modes button:first-child{background:#ffd166;color:#3b2a00;box-shadow:0 6px 0 #c8912a,0 14px 22px -8px #00000073}
+.modes small{font-size:.8rem;font-weight:600;opacity:.82}
+.modes button:active,.worktop button:active .key{transform:translateY(5px);box-shadow:0 1px 0 #a9c6b6,0 4px 8px -4px #00000073}
+.modes button:first-child:active{box-shadow:0 1px 0 #c8912a,0 4px 8px -4px #00000073}
+
+/* Score and clock */
+.status{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:.8rem;width:min(620px,100%);margin-inline:auto;padding:.9rem 1.2rem .6rem;font-weight:600}
+.status strong{display:inline-block;margin-left:.25rem;font-size:1.35rem;font-variant-numeric:tabular-nums;animation:pop .25s}
+.status button{justify-self:end;min-height:44px;padding:0 .9rem;border:1px solid #ffffff59;border-radius:12px;background:none;color:inherit;font:inherit;font-size:.9rem;cursor:pointer}
+.status button:hover{background:#ffffff1a}
+.clock{position:relative;font-size:2.1rem;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.clock[data-low=true]{color:#ffd166}
+.clock em{position:absolute;top:50%;left:calc(100% + .5rem);padding:.2rem .5rem;border-radius:8px;background:#ffc9bd;color:#7a1c0b;font-size:1rem;font-style:normal;translate:0 -50%;animation:pop .25s}
+.bar{height:5px;width:min(580px,calc(100% - 2.4rem));margin-inline:auto;overflow:hidden;border-radius:9px;background:#ffffff26}
+.bar i{display:block;height:100%;border-radius:inherit;background:#ffd166;transform-origin:left;transition:transform .2s linear}
+
+/* The pile of packs */
+.stage{position:relative;z-index:2;display:grid;place-items:center;padding:2.1rem 0 1.4rem;pointer-events:none}
+.stack{position:relative;width:var(--pack-w);height:var(--pack-h);perspective:820px}
+.tilt{position:absolute;inset:0;transform-style:preserve-3d;transform:rotateX(var(--tilt-x,7deg)) rotateY(var(--tilt-y,-15deg));transition:transform .16s ease-out}
+.under{position:absolute;inset:0;border-radius:18px;background:#8fb5a1;box-shadow:0 26px 30px -14px #00000080;transform:translate3d(11px,9px,-30px) rotateZ(3deg)}
+.under:first-child{background:#5f8d77;transform:translate3d(-9px,15px,-58px) rotateZ(-4deg)}
+.flip,.thrown,.pack{position:absolute;inset:0;display:block;transform-style:preserve-3d}
+.flip{animation:flip .4s ease-out}
+.thrown{z-index:2;animation:throw .4s cubic-bezier(.45,.05,.75,.6) forwards}
+
+.pack{--film:#e8765a;color:#182b25}
+.pack[data-food=chicken]{--film:#f0a63c}
+.pack[data-food=mince]{--film:#cf5146}
+.pack[data-food=soup]{--film:#e2852f}
+.pack[data-food=pasta]{--film:#3f78b5}
+.pack[data-food=biscuits]{--film:#a86a3a}
+.pack[data-food=beans]{--film:#2f93a0}
+.pack[data-food=popcorn]{--film:#b83e64}
+.edge,.back{position:absolute;inset:0;border-radius:18px}
+.edge{background:color-mix(in srgb,var(--film) 62%,#10231c);transform:translateZ(calc(var(--layer)*-3px))}
+.back{background:repeating-linear-gradient(45deg,#ffffff1f 0 8px,transparent 8px 16px),#2f7a5d;transform:translateZ(-16px) rotateY(180deg)}
+.film{position:absolute;inset:0 0 44%;border-radius:18px 18px 0 0;background:linear-gradient(160deg,#ffffff59,transparent 55%),var(--film);transform-style:preserve-3d}
+.picture{position:absolute;inset:6px 22px 0 0;width:88px;height:88px;margin:auto;color:color-mix(in srgb,var(--film) 45%,#1c0d06);transform:translateZ(calc(4px + var(--layer)*5px))}
+.picture:last-child{color:#fff}
+.label{position:absolute;inset:56% 0 0;display:grid;align-content:center;padding:0 1rem;border-radius:0 0 18px 18px;background:#fff;line-height:1.2}
+.label>span{font-size:.95rem;font-weight:650}
+.label small{margin-top:.3rem;font-size:.95rem;font-weight:750;color:#3b5348}
+.label strong{font-size:1.55rem;font-weight:800;letter-spacing:-.03em;white-space:nowrap}
+.shine{position:absolute;inset:0 0 44%;border-radius:18px 18px 0 0;background:radial-gradient(circle at var(--shine-x,24%) var(--shine-y,12%),#ffffff66,transparent 45%);transform:translateZ(1px)}
+.note{position:absolute;top:-16px;right:-34px;display:grid;width:98px;padding:.55rem .6rem .65rem;border-radius:3px 3px 14px 3px;background:#ffe27a;color:#3b2a00;box-shadow:0 12px 14px -6px #00000073;font-size:.75rem;font-weight:600;line-height:1.25;transform:translateZ(34px) rotateZ(4deg)}
+.note strong{font-size:1.02rem;font-weight:800;white-space:nowrap}
+
+/* What happened */
+.feedback{position:relative;z-index:3;display:flex;align-items:flex-start;justify-content:center;gap:.5rem;width:min(560px,100%);min-height:4.5em;margin-inline:auto;padding:0 1.2rem;font-size:.93rem;font-weight:600;line-height:1.45;text-align:left}
+.feedback svg{flex:none;width:24px;height:24px;padding:4px;border-radius:50%;background:#bff0d1;color:#0d4a2b}
+.feedback[data-right=false] svg{background:#ffc9bd;color:#7a1c0b}
+
+/* The worktop and its tubs */
+.worktop{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.7rem;padding:0 max(.9rem,calc(50% - 290px)) 1.1rem}
+.worktop::before{content:"";position:absolute;inset:42px 0 0;background:linear-gradient(#f2f8f4 0 3px,var(--worktop) 3px,#b9cfc2);box-shadow:0 -12px 24px -10px #00000066}
+.worktop button{position:relative;display:grid;gap:.55rem;padding:0;border:0;border-radius:16px;background:none;color:inherit;font:inherit;cursor:pointer;touch-action:manipulation}
+.key{display:flex;align-items:center;justify-content:center;gap:.5rem;min-height:50px;font-size:1.05rem}
+.key kbd{display:none;min-width:1.5rem;padding:.05rem .3rem;border-radius:6px;background:#e3eee7;color:#3b5348;font:inherit;font-size:.78rem}
+.worktop button:hover .solid{translate:0 -4px}
+.tub{display:grid;place-items:center;height:92px;perspective:460px}
+.tub[data-move=bounce]{animation:bounce .5s .28s}
+.tub[data-move=shake]{animation:shake .4s .28s}
+.tub[data-move=hint]{animation:hint .8s .28s}
+.solid{--w:72px;--h:46px;--d:46px;position:relative;width:var(--w);height:var(--h);margin-top:16px;transform-style:preserve-3d;transform:rotateX(-27deg) rotateY(var(--turn,0deg));transition:translate .15s}
+.tub[data-tub=FREEZE]{--side:#cfe6f3;--front:#e9f6fd;--inside:#7fb0cb;--lid:#ffffff;--ink:#1d6b93;--turn:-14deg}
+.tub[data-tub=BIN]{--side:#38443f;--front:#4b5a53;--inside:#1b2320;--lid:#5f7068;--ink:#ffffff;--turn:-24deg}
+.solid i[data-side]{position:absolute;inset:0;border-radius:5px}
+.solid i[data-side=front]{background:linear-gradient(#ffffff2e,transparent),var(--front);transform:translateZ(calc(var(--d)/2))}
+.solid i[data-side=back]{background:var(--inside);transform:translateZ(calc(var(--d)/-2))}
+.solid i:is([data-side=left],[data-side=right]){inset:0 auto 0 calc((var(--w) - var(--d))/2);width:var(--d);background:linear-gradient(90deg,#0000001f,transparent),var(--side)}
+.solid i[data-side=left]{transform:rotateY(-90deg) translateZ(calc(var(--w)/2))}
+.solid i[data-side=right]{transform:rotateY(90deg) translateZ(calc(var(--w)/2))}
+.solid i[data-side=lid]{inset:auto 0 100%;height:var(--d);background:linear-gradient(transparent,#00000024),var(--lid);transform-origin:50% 100%;transform:translateZ(calc(var(--d)/-2)) rotateX(-34deg)}
+.badge{position:absolute;inset:0;margin:auto;color:var(--ink);transform:translateZ(calc(var(--d)/2 + 5px))}
+/* The plate is three discs, the last one the well in the middle. */
+.tub[data-tub=EAT] .solid{--w:92px;--h:92px;margin-top:22px;transform:rotateX(58deg)}
+.tub[data-tub=EAT] i{position:absolute;inset:0;border-radius:50%;background:#a9bcb1;transform:translateZ(-7px)}
+.tub[data-tub=EAT] i:nth-child(2){background:radial-gradient(circle,#dfe8e2 56%,#fff 58% 90%,#d3dfd7);transform:translateZ(0)}
+.tub[data-tub=EAT] i:nth-child(3){inset:21%;background:linear-gradient(#cfdbd3,#f6faf7);transform:translateZ(1px)}
+.tub[data-tub=EAT] .badge{width:32px;height:32px;color:#2f6f55;transform:translateZ(12px) rotateX(-52deg)}
+
+/* Score */
+.over{width:min(620px,100%);margin-inline:auto;padding:clamp(1.6rem,4vw,2.6rem) 1.3rem .6rem}
+.over h2:focus{outline:none}
+.over>p{margin-top:.5rem;color:#d9e8df}
+.over h3{margin-top:1.5rem;font-size:1.02rem;font-weight:700}
+.over ul{display:grid;gap:.7rem;margin-top:.7rem}
+.over li{display:flex;gap:.9rem;padding:.9rem 1rem;border-radius:14px;background:#fff;color:#182b25;font-size:.9rem;line-height:1.5}
+.over li svg{flex:none;margin-top:.15rem;color:#257753}
+.over li :is(strong,small){display:block}
+.over li strong{font-size:1rem}
+.over li small{color:var(--muted-foreground);font-size:.84rem}
+.over li p{margin-top:.25rem}
+
+.reminder{padding:1rem 1.2rem 1.2rem;color:#d9e8df;font-size:.84rem;text-align:center;text-wrap:balance}
+.game[data-phase=PLAYING] .reminder{position:relative;padding-top:.3rem;background:#b9cfc2;color:#22392f}
+.game button:focus-visible{outline:3px solid #ffd166;outline-offset:3px}
+.worktop button:focus-visible{outline-color:#163d31}
+
+/* Lifts clear of the pile while it turns, so the packs never cut through each other. */
+@keyframes flip{from{transform:translate3d(10px,8px,-12px) rotateY(180deg)}45%{transform:translate3d(4px,-6px,112px) rotateY(80deg)}}
+@keyframes throw{35%{transform:translate3d(calc(var(--throw-x)*.3),-34px,60px) rotateX(24deg) rotateZ(5deg) scale(.86)}90%{opacity:1}to{opacity:0;visibility:hidden;transform:translate3d(var(--throw-x),var(--throw-y),0) rotateX(-50deg) rotateZ(14deg) scale(.2)}}
+@keyframes pop{from{transform:scale(1.5)}}
+@keyframes bounce{30%{transform:translateY(7px) scale(1.06,.9)}60%{transform:translateY(-9px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+@keyframes hint{30%,70%{transform:translateY(-10px) scale(1.08)}}
+
+@media (hover:hover) and (pointer:fine){.key kbd{display:inline-block}}
+@media (max-width:760px){.intro{grid-template-columns:minmax(0,1fr);padding-top:.4rem}.intro .stage{order:-1}}
+/* Phones: with the browser's own bars showing, everything up to the buttons should fit on one screen. */
+@media (max-width:380px),(max-height:760px){
+  .game{--pack-w:156px;--pack-h:176px;scroll-margin-top:80px}
+  .status{padding:.5rem 1.2rem .4rem}
+  .stage{padding:1.5rem 0 1rem}
+  .under{transform:translate3d(8px,4px,-30px) rotateZ(2deg)}
+  .under:first-child{transform:translate3d(-7px,7px,-58px) rotateZ(-3deg)}
+  .note{top:-7px}
+  .picture{width:64px;height:64px}
+  .label{line-height:1.12}
+  .label strong{font-size:1.35rem}
+  .tub{height:80px}
+  .solid{--w:58px;--h:36px;--d:36px}
+  .badge{scale:.85}
+  .tub[data-tub=EAT] .solid{--w:78px;--h:78px;margin-top:18px}
+  .worktop::before{top:38px}
+}
+@media (max-width:360px){.feedback{min-height:5.9em}}
+@media (max-height:600px){.game{--pack-h:158px}.stage{padding:1.3rem 0 .8rem}.picture{width:56px;height:56px}.worktop button{gap:.35rem}}
+@media (prefers-reduced-motion:reduce){
+  .tilt{transform:none;transition:none}
+  .flip,.status strong,.clock em,.tub[data-move]{animation:none}
+  .thrown{display:none}
+  .bar i,.solid,.key,.modes button{transition:none}
+}

@@ -115,6 +115,25 @@ races, retries, cancellation, changed-plan review, expiry and location/role isol
 After branch verification, the offers migration was also applied to the configured
 existing database on 11 December 2026. No stock or manager plans were changed by it.
 
+## Rescue Rush (game on Available food)
+
+Individuals and charities often open Available food when nothing is on offer. Rescue Rush, below the offers, gives them something to do and teaches what the dates on food mean. It is hidden while someone is searching or filtering.
+
+Each card shows a food, its date and when you want to eat it. Choose Eat, Freeze or Bin, for 60 seconds or for 10 foods with no timer.
+
+| Date on the food | You want to eat it | Right answer |
+| --- | --- | --- |
+| Use by, passed | any time | Bin |
+| Use by, tomorrow or in 2 days | today | Eat |
+| Use by, tomorrow or in 2 days | next week | Freeze |
+| Best before, passed | today | Eat, once it looks and smells fine |
+
+- Each right answer scores one. Eating food past its use-by date also costs 5 seconds, because that mistake can make someone ill.
+- The answers follow the Food Standards Agency: [best before and use-by dates](https://www.gov.uk/understanding-food-labelling/best-before-and-use-by-dates), [home food fact checker](https://www.gov.uk/government/publications/home-food-fact-checker/home-food-fact-checker) and [chilling and freezing](https://www.gov.uk/government/publications/how-to-chill-freeze-and-defrost-food-safely/how-to-chill-freeze-and-defrost-food-safely). Read them before adding a food or a rule. Every card must have one right answer, so leave out anything arguable, such as eggs or freezing on the use-by date itself.
+- The rules are in `src/lib/play/rescue-rush.ts`, with tests in `tests/play`. The screen is `src/components/offers/rescue-rush.tsx`. The 3D look is CSS only, with no extra library.
+- The best score stays in the browser on that device. Nothing is sent to the server, so there is no record of who plays or how often.
+- The game never uses real offers, products or restaurants. With reduced motion on, nothing tilts, flips or flies.
+
 ## Stack
 
 Next.js App Router, TypeScript, React, Tailwind CSS, shadcn-compatible UI components,
