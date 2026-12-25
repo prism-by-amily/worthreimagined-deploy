@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { accountChoice, homePath, parseAccountSetup, parseAddress, postcode } from "@/lib/accounts/input";
+import { failedProvider, offeredProviders } from "@/lib/auth/social";
 import { audiencesFor, offerAmount, offerDate, offerPrice, publicOfferHref, publicOfferSearch } from "@/lib/redistribution/public-offers";
 
 const address = { addressLine1: "1 Market Street", town: "Leeds", postcode: "ls1 6dt" };
@@ -17,6 +18,18 @@ test("the sign-up path in a URL is one of two values", () => {
   assert.equal(accountChoice("organisation"), "organisation");
   assert.equal(accountChoice(["recipient", "organisation"]), "recipient");
   for (const value of [undefined, "", "admin", "ORGANISATION", ["x"]]) assert.equal(accountChoice(value), null);
+});
+
+test("Apple sign-in stays hidden until a deployment turns it on", () => {
+  assert.deepEqual(offeredProviders("true"), ["google", "apple"]);
+  for (const value of [undefined, "", "false", "1", "TRUE"]) assert.deepEqual(offeredProviders(value), ["google"]);
+});
+
+test("a failed Google or Apple sign-in is recognised beside the service's own error", () => {
+  assert.equal(failedProvider("google"), "google");
+  assert.equal(failedProvider(["apple", "access_denied"]), "apple");
+  assert.equal(failedProvider(["account_not_linked", "apple"]), "apple");
+  for (const value of [undefined, "", "access_denied", "toString", ["constructor", "github"]]) assert.equal(failedProvider(value), null);
 });
 
 test("UK postcodes are normalised and anything else is refused", () => {

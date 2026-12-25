@@ -61,7 +61,7 @@ export async function listTeam(c: InventoryContext): Promise<TeamView> {
       ...assigned.map(person => ({ ...person, target: { userId: person.userId, orgRole: "MEMBER" as const, locationRole: person.role } })),
     ].map(({ userId, role, createdAt, target }): TeamPerson => {
       const user = users.get(userId);
-      return { userId, name: user?.name ?? null, email: user?.email ?? null, emailVerified: user?.emailVerified === true, role, editable: canChangeMember(actor, target), you: userId === actor.userId, addedAt: createdAt.toISOString() };
+      return { userId, name: user?.name?.trim() || null, email: user?.email ?? null, emailVerified: user?.emailVerified === true, role, editable: canChangeMember(actor, target), you: userId === actor.userId, addedAt: createdAt.toISOString() };
     }).sort((a, b) => rank[a.role] - rank[b.role] || (a.name ?? a.email ?? "").localeCompare(b.name ?? b.email ?? "", "en-GB", { sensitivity: "base" }));
     return { locationId: fresh.locationId, locationName: location.name, assignable: (["MANAGER", "STAFF"] as const).filter(role => canAssignRole(actor, role)), people };
   });

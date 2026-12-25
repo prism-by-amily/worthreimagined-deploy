@@ -8,14 +8,15 @@ import { isAuthApiError } from "@neon/auth/next";
 import { ArrowUpRight, Eye, EyeOff } from "lucide-react";
 import { PrismLoader } from "@/components/prism-loader";
 import { containerReturnTo } from "@/lib/inventory/container-labels";
-import { GoogleButton } from "@/components/accounts/google-button";
+import { SocialButtons } from "@/components/accounts/social-buttons";
+import type { SocialProvider } from "@/lib/auth/social";
 import type { AccountChoice } from "@/lib/accounts/input";
 
 export type AuthMode = "sign-in" | "sign-up" | "forgot-password" | "reset-password";
 const subscribeToHydration = () => () => {};
 const hydratedSnapshot = () => true;
 const serverSnapshot = () => false;
-export function AuthForm({ mode, returnTo, choice = null }: { mode: AuthMode; returnTo?: string | null; choice?: AccountChoice | null }) {
+export function AuthForm({ mode, returnTo, choice = null, providers }: { mode: AuthMode; returnTo?: string | null; choice?: AccountChoice | null; providers: SocialProvider[] }) {
   const router = useRouter();
   const destination = containerReturnTo(returnTo);
   // Keep the QR return path and the chosen account type through every auth step.
@@ -88,7 +89,7 @@ export function AuthForm({ mode, returnTo, choice = null }: { mode: AuthMode; re
 
   return (
     <form method="post" onSubmit={submit} className="auth-form" aria-busy={busy}>
-      {(mode === "sign-in" || mode === "sign-up") && <><GoogleButton choice={choice} destination={destination} disabled={busy} /><p className="auth-divider"><span>or with email</span></p></>}
+      {(mode === "sign-in" || mode === "sign-up") && <><SocialButtons providers={providers} choice={choice} destination={destination} disabled={busy} /><p className="auth-divider"><span>or with email</span></p></>}
       <fieldset disabled={busy} className="auth-fields">
         {mode === "sign-up" && <label className="auth-label">Your name<input className="auth-input" name="name" placeholder="Alex Morgan" autoComplete="name" required minLength={2} maxLength={100} /></label>}
         <label className="auth-label">Email address<input className="auth-input" name="email" type="email" placeholder="you@example.com" autoComplete="email" required maxLength={254} /></label>

@@ -22,7 +22,7 @@ export async function POST(request: Request) { return handle(async () => {
   // The SDK reports normalised codes, not Better Auth's own.
   if (error?.code === "invalid_credentials") throw new InventoryError(422, "The temporary password isn’t right.", { currentPassword: "Check the password you signed in with." });
   if (error?.code === "weak_password") throw new InventoryError(422, "Choose a different new password.", { newPassword: error.message ?? "This password isn’t accepted." });
-  if (error?.code === "identity_not_found") throw new InventoryError(409, "This account signs in with Google, so there’s no password to change.");
+  if (error?.code === "identity_not_found") throw new InventoryError(409, "This account signs in with Google or Apple, so there’s no password to change.");
   if (error) throw new InventoryError(502, "Your password couldn’t be changed. Try again.");
   await passwordChanged(user.id);
   return json({ changed: true });

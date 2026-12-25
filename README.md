@@ -700,7 +700,8 @@ businesses) get the existing app: dashboard, stock, expiry and redistribution.
 restaurants are currently offering.
 
 **Sign-up and sign-in.** `/auth/sign-up` first asks who is signing up, then
-offers email and password or **Continue with Google**. `/auth/sign-in` has
+offers email and password, **Continue with Google** or, once it is switched on,
+**Continue with Apple**. `/auth/sign-in` has
 *Organisations* and *Individuals & charities* tabs, but they only change the
 wording: the account type always comes from the server. After email
 verification, `/start` sends each user to their home: `/dashboard`, `/offers`,
@@ -749,6 +750,28 @@ either complete or absent; a database check enforces this.
 **Google sign-in** uses Neon Auth's shared development keys, so Google's consent
 screen shows Neon until we configure our own OAuth client. Our redirect URI is
 `{NEON_AUTH_BASE_URL}/callback/google`.
+
+**Apple sign-in** is built but hidden. Neon has no shared keys for Apple, so it
+needs our own from a paid Apple Developer account. Each Neon Auth branch (staging
+and production) is set up separately:
+
+1. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources),
+   create an App ID with *Sign in with Apple* turned on, then a Services ID linked
+   to it.
+2. On the Services ID, add the host of that branch's `NEON_AUTH_BASE_URL` as a
+   domain and `{NEON_AUTH_BASE_URL}/callback/apple` as a return URL.
+3. Create a *Sign in with Apple* key and download the `.p8` file. Apple lets you
+   download it once. Never commit it or paste it into a chat.
+4. In the Neon Console, open the branch, then **Settings → Auth → Add OAuth
+   provider → Apple**. Enter the Services ID, Team ID, Key ID and the contents of
+   the `.p8` file.
+5. In Vercel, set `WORTH_APPLE_SIGN_IN=true` for that environment and redeploy.
+   Any other value keeps the button hidden.
+
+People can hide their email from Apple. Their account then has an
+`@privaterelay.appleid.com` address, so a manager can't add them to a team by
+their usual email. Apple may also send no name, so the app shows the email
+instead.
 
 **Migration.** `20261221120000_account_types` adds `account_profiles`, the
 triggers, the backfill and the restaurant address columns, and renames the
