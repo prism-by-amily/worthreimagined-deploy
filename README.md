@@ -309,6 +309,12 @@ Organisation APIs still use the existing membership-checked services. The
 dashboard shows its page heading and the next two weeks of dates without an
 organisation-management card.
 
+The landing page shows small fireworks from midnight on 1 January to the end of
+7 January, by the visitor's own clock, and again each New Year. A page left open starts
+them at midnight. A sparkler writes the new year above the logo, worked out from the
+date. Change the dates in `fireworksSeason` (`src/lib/play/fireworks.ts`). They have a
+pause button and stay off when a device asks for reduced motion.
+
 Shell components live in `src/components/app-shell`. Navigation is defined once
 in `src/lib/app-navigation.ts`, in groups that follow the kitchen's workflow: stock in,
 count and track, reduce waste. A floating header spans the application above an 84px icon

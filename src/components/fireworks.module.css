@@ -1,0 +1,9 @@
+/* Behind the logo and buttons, so a burst can never cover or block them. */
+.sky { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; }
+/* A pause freezes the burst in the air, then fades it out. */
+.sky[data-paused] { opacity: 0; transition: opacity .4s ease; }
+/* Fixed, so it stays in view on a phone held sideways, where the page scrolls. */
+.toggle { position: fixed; right: 43px; bottom: 43px; z-index: 2; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #cdd3c2; border-radius: 999px; background: #f8f5ed; color: #35503c; cursor: pointer; transition: background .2s ease, border-color .2s ease; }
+.toggle:hover { background: #eceedf; border-color: #a4b192; }
+.toggle:focus-visible { outline: 2px solid #456d49; outline-offset: 4px; }
+@media (max-width: 640px) { .toggle { right: 26px; bottom: 26px; } }
